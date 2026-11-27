@@ -1,0 +1,368 @@
+/**
+  ******************************************************************************
+  * @file    main.c
+  * @brief   Pillar 6.2 Voice Keyword Spotting on STM32 B-U585I-IOT02A
+  *          Target: STM32U585AII6Q (Cortex-M33 @ 160 MHz)
+  *          Audio: MP23DB01HP MEMS Mic -> MDF1 Sinc5 Decimation -> 16 kHz PCM
+  *          Model: 96-Byte SCIM-16 Macro Simulator with Stationary Weights
+  ******************************************************************************
+  */
+
+#include "stm32u5xx_hal.h"
+#include "b_u585i_iot02a.h"
+#include "b_u585i_iot02a_audio.h"
+#include "kws_pipeline.h"
+#include "kws_weights_embedded.h"
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+/* Audio Buffer Dimensions */
+#define AUDIO_SAMPLE_RATE         16000
+#define AUDIO_WINDOW_SAMPLES      16000  /* 1.0 second sliding window */
+#define DMA_HALF_BUFFER_SAMPLES   512    /* 32 ms per DMA half-chunk */
+#define DMA_FULL_BUFFER_SAMPLES   (DMA_HALF_BUFFER_SAMPLES * 2) /* 1024 samples */
+
+/* Hardware DMA Buffer in SRAM */
+static int16_t s_dma_audio_buf[DMA_FULL_BUFFER_SAMPLES] __attribute__((aligned(32)));
+
+/* 1-Second Sliding Window Buffer */
+static int16_t s_audio_sliding_window[AUDIO_WINDOW_SAMPLES];
+
+/* Ping-Pong Transfer Flags */
+volatile uint32_t g_dma_half_cplt = 0;
+volatile uint32_t g_dma_full_cplt = 0;
+volatile uint32_t g_button_pressed = 0;
+
+/* Active Model Selection (0 = 4-Class, 1 = 6-Class) */
+static int s_active_model_idx = 1; /* Default to 6-Class */
+static const KWSConfig_t *s_active_config = &kws_config_6class;
+
+/* Private Function Prototypes */
+static void SystemClock_Config(void);
+static void CACHE_Enable(void);
+static void DWT_Init(void);
+static void Print_Banner(void);
+static uint32_t Compute_RMS(const int16_t *samples, int count);
+static void Print_VU_Meter(uint32_t rms, int is_silent);
+
+/**
+  * @brief Retarget printf to COM1 Virtual COM Port (USART1 @ 115,200 baud).
+  */
+int _write(int file, char *ptr, int len)
+{
+    (void)file;
+    HAL_UART_Transmit(&hcom_uart[COM1], (uint8_t *)ptr, len, 5000);
+    return len;
+}
+
+/**
+  * @brief Main application entry point.
+  */
+int main(void)
+{
+    /* 1. Reset of all peripherals, Initialize Flash interface and Systick */
+    HAL_Init();
+
+    /* 2. Configure Instruction Cache for zero-wait-state Flash execution */
+    CACHE_Enable();
+
+    /* 3. Configure System Clock: MSI (4 MHz) -> PLL -> SYSCLK 160 MHz */
+    SystemClock_Config();
+
+    /* 4. Enable DWT cycle counter for microsecond profiling */
+    DWT_Init();
+
+    /* 5. Initialize Board LEDs and User Button */
+    BSP_LED_Init(LED_GREEN);
+    BSP_LED_Init(LED_RED);
+    BSP_PB_Init(BUTTON_USER, BUTTON_MODE_EXTI);
+
+    /* 6. Initialize COM1 Virtual COM Port (115,200 baud, 8N1) */
+    COM_InitTypeDef com_init = {
+        .BaudRate = 115200,
+        .WordLength = COM_WORDLENGTH_8B,
+        .StopBits = COM_STOPBITS_1,
+        .Parity = COM_PARITY_NONE,
+        .HwFlowCtl = COM_HWCONTROL_NONE
+    };
+    BSP_COM_Init(COM1, &com_init);
+
+    /* 7. Print Hardware Startup Banner */
+    Print_Banner();
+
+    /* 8. Initialize Audio IN Driver (Digital MEMS Mic 1, 16 kHz, 16-bit) */
+    printf("[INIT] Configuring MDF1 Sinc5 Decimation Filter (D=176)...\r\n");
+    BSP_AUDIO_Init_t audio_init = {
+        .Device = AUDIO_IN_DEVICE_DIGITAL_MIC1,
+        .SampleRate = AUDIO_FREQUENCY_16K,
+        .BitsPerSample = AUDIO_RESOLUTION_16B,
+        .ChannelsNbr = 1,
+        .Volume = 100
+    };
+
+    if (BSP_AUDIO_IN_Init(0, &audio_init) != BSP_ERROR_NONE) {
+        printf("[ERROR] BSP_AUDIO_IN_Init failed! Halting.\r\n");
+        BSP_LED_On(LED_RED);
+        while (1);
+    }
+    printf("[INIT] Audio IN initialized successfully.\r\n");
+
+    /* 9. Zero audio buffers */
+    memset(s_dma_audio_buf, 0, sizeof(s_dma_audio_buf));
+    memset(s_audio_sliding_window, 0, sizeof(s_audio_sliding_window));
+
+    /* 10. Start Continuous DMA Audio Streaming */
+    printf("[INIT] Starting Circular DMA Stream into SRAM (%d bytes)...\r\n", (int)sizeof(s_dma_audio_buf));
+    if (BSP_AUDIO_IN_Record(0, (uint8_t *)s_dma_audio_buf, sizeof(s_dma_audio_buf)) != BSP_ERROR_NONE) {
+        printf("[ERROR] BSP_AUDIO_IN_Record failed! Halting.\r\n");
+        BSP_LED_On(LED_RED);
+        while (1);
+    }
+
+    /* Discard initial 200 ms settling transient (Sinc5 filter pipeline fill) */
+    HAL_Delay(200);
+    g_dma_half_cplt = 0;
+    g_dma_full_cplt = 0;
+
+    printf("[READY] Real-Time Acoustic Inference Running! Speak into board mics.\r\n");
+    printf("[INFO] Press USER Button (B1) to toggle 4-Class <-> 6-Class model.\r\n\r\n");
+
+    /* Baseline noise threshold in RMS counts (Full scale is 32768) */
+    uint32_t silence_rms_threshold = 450; 
+    uint32_t frame_counter = 0;
+    int32_t logits[SCIM_COLS];
+
+    /* Main Audio Processing Loop */
+    while (1)
+    {
+        const int16_t *new_samples = NULL;
+
+        /* Check for User Button Toggle */
+        if (g_button_pressed) {
+            g_button_pressed = 0;
+            s_active_model_idx = 1 - s_active_model_idx;
+            s_active_config = (s_active_model_idx == 0) ? &kws_config_4class : &kws_config_6class;
+            printf("\r\n>>> [SWITCH] Active Model Changed to: %s (%d Classes) <<<\r\n\r\n",
+                   (s_active_model_idx == 0) ? "KWS-SCIM-16 (4-Class)" : "KWS-SCIM-16 (6-Class)",
+                   s_active_config->num_classes);
+        }
+
+        /* Check DMA Ping-Pong Completion */
+        if (g_dma_half_cplt) {
+            g_dma_half_cplt = 0;
+            new_samples = &s_dma_audio_buf[0];
+        } else if (g_dma_full_cplt) {
+            g_dma_full_cplt = 0;
+            new_samples = &s_dma_audio_buf[DMA_HALF_BUFFER_SAMPLES];
+        }
+
+        if (new_samples == NULL) {
+            continue;
+        }
+
+        /* Shift sliding window left by 512 samples and append new audio */
+        memmove(s_audio_sliding_window, 
+                &s_audio_sliding_window[DMA_HALF_BUFFER_SAMPLES], 
+                (AUDIO_WINDOW_SAMPLES - DMA_HALF_BUFFER_SAMPLES) * sizeof(int16_t));
+        memcpy(&s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - DMA_HALF_BUFFER_SAMPLES], 
+               new_samples, 
+               DMA_HALF_BUFFER_SAMPLES * sizeof(int16_t));
+
+        frame_counter++;
+
+        /* Compute RMS of the newest 512-sample chunk */
+        uint32_t current_rms = Compute_RMS(new_samples, DMA_HALF_BUFFER_SAMPLES);
+        int is_silent = (current_rms < silence_rms_threshold);
+
+        /* Only run inference every 3 chunks (~96 ms hop) to conserve CPU cycles */
+        if (frame_counter % 3 != 0) {
+            continue;
+        }
+
+        /* Display Live VU-Meter */
+        Print_VU_Meter(current_rms, is_silent);
+
+        if (is_silent) {
+            /* Silence Gating: Zero dynamic power in macro */
+            BSP_LED_Off(LED_GREEN);
+            BSP_LED_Off(LED_RED);
+            printf(" | Mode: IDLE (P_dyn = 0 W)\r\n");
+        } else {
+            /* Voice Active: Run SCIM Neural Network Inference */
+            uint32_t t_start = DWT->CYCCNT;
+            int pred_class = kws_pipeline_run(s_active_config, s_audio_sliding_window, logits);
+            uint32_t cycles = DWT->CYCCNT - t_start;
+            uint32_t latency_us = cycles / 160; /* 160 MHz */
+
+            const char *class_name = kws_pipeline_get_class_name(s_active_config, pred_class);
+            int32_t score = logits[pred_class];
+
+            /* Confident Keyword Detected */
+            if (pred_class >= 2 && score > 100) {
+                if (strcmp(class_name, "stop") == 0) {
+                    BSP_LED_On(LED_RED);
+                    BSP_LED_Off(LED_GREEN);
+                } else {
+                    BSP_LED_On(LED_GREEN);
+                    BSP_LED_Off(LED_RED);
+                }
+                printf(" | [MATCH] >> %s << (Score: %ld, Latency: %ld us)\r\n", 
+                       class_name, (long)score, (long)latency_us);
+            } else {
+                BSP_LED_Off(LED_GREEN);
+                BSP_LED_Off(LED_RED);
+                printf(" | [VOICE] %s (Score: %ld, Latency: %ld us)\r\n", 
+                       class_name, (long)score, (long)latency_us);
+            }
+        }
+    }
+}
+
+/**
+  * @brief Compute Root Mean Square (RMS) amplitude of audio frame.
+  */
+static uint32_t Compute_RMS(const int16_t *samples, int count)
+{
+    uint64_t sum_sq = 0;
+    for (int i = 0; i < count; i++) {
+        int32_t val = (int32_t)samples[i];
+        sum_sq += (uint64_t)(val * val);
+    }
+    return (uint32_t)sqrtf((float)(sum_sq / count));
+}
+
+/**
+  * @brief Print dynamic ASCII VU-Meter to serial terminal.
+  */
+static void Print_VU_Meter(uint32_t rms, int is_silent)
+{
+    int bars = (int)(rms / 250);
+    if (bars > 20) bars = 20;
+
+    char bar_str[24];
+    for (int i = 0; i < 20; i++) {
+        bar_str[i] = (i < bars) ? '#' : '.';
+    }
+    bar_str[20] = '\0';
+
+    printf("[%s] RMS: %4lu", bar_str, (unsigned long)rms);
+    (void)is_silent;
+}
+
+/**
+  * @brief Print Startup Banner with IC Specifications.
+  */
+static void Print_Banner(void)
+{
+    printf("\r\n");
+    printf("===================================================================\r\n");
+    printf("   CIMTinyTO Pillar 6.2: Real-Time Voice Keyword Spotting (KWS)   \r\n");
+    printf("   STMicroelectronics B-U585I-IOT02A Discovery Kit Bring-Up       \r\n");
+    printf("===================================================================\r\n");
+    printf(" [Silicon Core]    STM32U585AII6Q ARM Cortex-M33 @ 160 MHz         \r\n");
+    printf(" [Audio Ingest]    Dual MP23DB01HP MEMS (MDF1 Hardware Sinc5, 16kHz)\r\n");
+    printf(" [CIM Coprocessor] KWS-SCIM-16 Macro Simulator (Stationary Weights) \r\n");
+    printf(" [Classification]  Active: 6-Class (silence, unknown, yes, no, stop, go)\r\n");
+    printf(" [Visual Signals]  LD7 (Green): YES/NO/GO | LD8 (Red): STOP        \r\n");
+    printf("===================================================================\r\n\r\n");
+}
+
+/**
+  * @brief Initialize ARM Cortex-M33 DWT cycle counter.
+  */
+static void DWT_Init(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+/**
+  * @brief Enable STM32U5 Instruction Cache.
+  */
+static void CACHE_Enable(void)
+{
+    HAL_ICACHE_Enable();
+}
+
+/**
+  * @brief System Clock Configuration (160 MHz via PLL from MSI 4 MHz).
+  */
+static void SystemClock_Config(void)
+{
+    RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+    RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+
+    __HAL_RCC_PWR_CLK_ENABLE();
+    HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1);
+    HAL_PWREx_ConfigSupply(PWR_SMPS_SUPPLY);
+    __HAL_RCC_PWR_CLK_DISABLE();
+
+    RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_MSI;
+    RCC_OscInitStruct.MSIState = RCC_MSI_ON;
+    RCC_OscInitStruct.MSIClockRange = RCC_MSIRANGE_4; /* 4 MHz */
+    RCC_OscInitStruct.MSICalibrationValue = RCC_MSICALIBRATION_DEFAULT;
+    RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+    RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_MSI;
+    RCC_OscInitStruct.PLL.PLLMBOOST = RCC_PLLMBOOST_DIV1;
+    RCC_OscInitStruct.PLL.PLLM = 1;
+    RCC_OscInitStruct.PLL.PLLN = 80;
+    RCC_OscInitStruct.PLL.PLLR = 2;
+    RCC_OscInitStruct.PLL.PLLP = 2;
+    RCC_OscInitStruct.PLL.PLLQ = 2;
+    RCC_OscInitStruct.PLL.PLLFRACN = 0;
+
+    if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
+        while (1);
+    }
+
+    RCC_ClkInitStruct.ClockType = (RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_HCLK | 
+                                   RCC_CLOCKTYPE_PCLK1  | RCC_CLOCKTYPE_PCLK2 | 
+                                   RCC_CLOCKTYPE_PCLK3);
+    RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+    RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+    RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
+    RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+    RCC_ClkInitStruct.APB3CLKDivider = RCC_HCLK_DIV1;
+
+    if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_4) != HAL_OK) {
+        while (1);
+    }
+}
+
+/**
+  * @brief Audio Half Transfer Callback from MDF GPDMA.
+  */
+void BSP_AUDIO_IN_HalfTransfer_CallBack(uint32_t Instance)
+{
+    (void)Instance;
+    g_dma_half_cplt = 1;
+}
+
+/**
+  * @brief Audio Transfer Complete Callback from MDF GPDMA.
+  */
+void BSP_AUDIO_IN_TransferComplete_CallBack(uint32_t Instance)
+{
+    (void)Instance;
+    g_dma_full_cplt = 1;
+}
+
+/**
+  * @brief Audio Error Callback.
+  */
+void BSP_AUDIO_IN_Error_CallBack(uint32_t Instance)
+{
+    (void)Instance;
+    BSP_LED_On(LED_RED);
+}
+
+/**
+  * @brief User Push-Button Callback (PC13).
+  */
+void BSP_PB_Callback(Button_TypeDef Button)
+{
+    if (Button == BUTTON_USER) {
+        g_button_pressed = 1;
+    }
+}

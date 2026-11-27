@@ -1,13 +1,19 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Final Sign-Off
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Hardware Bring-Up Milestone 1 & Antigravity Upgrade
 
-- **Date:** 2026-11-07 17:00
-- **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.29.1].
-- **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer; Ryzen 5 9600X, 48 GB RAM).
+- **Date:** 2026-11-26 16:35
+- **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
+- **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (commit with `[skip ci]`).
-- **Active Phase:** **PILLAR 6: PRE-SILICON EMULATION & SOFTWARE DEVELOPMENT (OCT 2026 – JUNE 2027)**
+- **Active Phase:** **PILLAR 6.2 PHYSICAL HARDWARE BRING-UP ON STM32 B-U585I-IOT02A**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
-- **Hardware Bench Status:** PYNQ-Z2 FPGA powered down cleanly; STM32 B-U585I-IOT02A Discovery Kit on bench.
-- **Status:** **Pillar 6.2 100% COMPLETE & FULLY SIGNED OFF; Pedagogical Implementation Planning Protocol Enforced:**
+- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit ready for USB connection.
+- **Status:** **Antigravity Upgrade Complete & Pillar 6.2 Hardware Bring-Up Milestone 1 Built:**
+  - **Antigravity 2.0 Upgraded:** Swapped to v44.9.1 at `~/.local/share/antigravity` (clean rollback backup at `~/.local/share/antigravity_v2.29.1_backup`). Desktop icon and launcher verified.
+  - **Turnkey Firmware Binary Built:** `firmware/stm32_kws/kws_stm32u585.bin` and `.elf` generated via standalone Makefile using ARM GNU GCC 13.3.
+  - **Memory Footprint:** Flash: 41,008 B (2.0%), SRAM: 40,768 B (5.1%).
+  - **Serial HUD Monitor:** `firmware/stm32_kws/kws_serial_monitor.py` created for live ASCII VU-meter and wake-word telemetry streaming.
+  - **Full Regression Suite:** 29/29 pytest tests pass in 34.38s.
+  - **Ready for Milestone 2 Flashing:** Waiting for the user to connect the STM32 board via USB-C (`CN8`).
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.

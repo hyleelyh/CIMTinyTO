@@ -10,6 +10,10 @@ parser.out
 *.o
 *.so
 *.a
+*.elf
+*.bin
+build/
+firmware/**/build/
 
 # Cocotb / Simulation
 sim_build/

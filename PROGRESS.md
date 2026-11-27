@@ -1,6 +1,57 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-07 17:02 (Run 98: Global & Workspace Skill `pedagogical-implementation-planning` & Mandatory Implementation Planning Rule in `AGENTS.md`)
+## Last Execution Run: 2026-11-26 16:35 (Run 99: Antigravity 2.0 Upgrade to v44.9.1 & Pillar 6.2 Physical Hardware Bring-Up Milestone 1 Complete)
+
+### [Built & Verified]
+- **Antigravity 2.0 Platform Upgrade:**
+  - Upgraded local installation at `~/.local/share/antigravity` from v44.5.1 (2.29.1) to v44.9.1.
+  - Verified atomic directory swap and preserved verified rollback snapshot at `~/.local/share/antigravity_v2.29.1_backup`.
+  - Copied `antigravity-icon.png` into `resources/` to preserve desktop and dock shortcuts.
+  - Inspected `antigravity-launcher` script; verified `--no-sandbox --no-zygote` parameters pass smoothly.
+- **Pillar 6.2 Physical Hardware Bring-Up (Milestone 1 Complete):**
+  - `kws/export_c_header.py`: Generates embedded C header `firmware/stm32_kws/kws_weights_embedded.h` containing 4-class and 6-class folded integer weights and biases in `.rodata` Flash.
+  - `firmware/stm32_kws/main.c`: Complete bare-metal firmware application:
+    - 160 MHz system clock configuration (MSI 4 MHz $\to$ PLL $\to$ SYSCLK 160 MHz) with SMPS regulator and Range 1 voltage scaling.
+    - DWT cycle counter configuration (`CYCCNT`) for sub-microsecond inference latency profiling.
+    - Audio IN ingestion via `MP23DB01HP` digital MEMS microphone and MDF1 hardware $\text{Sinc}^5$ decimation filter ($D=176$, $16\text{ kHz}$ PCM).
+    - Circular ping-pong DMA audio ingestion in SRAM (`g_dma_half_cplt` / `g_dma_full_cplt`).
+    - Sliding window (16,000 samples = 1.0 second, 512-sample hop).
+    - Fast RMS amplitude calculation and ASCII VU-meter output over Virtual COM Port UART (USART1 @ 115,200 baud).
+    - Silence Gating: Automatic macro standby suppression ($P_{\text{dyn}} = 0\text{ W}$) when RMS $< 450$ counts.
+    - Real-time SCIM neural network execution (`kws_pipeline_run`) with LED indication (`LD7` Green for "YES"/"NO"/"GO", `LD8` Red for "STOP").
+    - User Pushbutton (`B1` / `PC13`) interrupt to dynamically toggle between 4-Class and 6-Class models on the fly.
+  - `firmware/stm32_kws/syscalls.c`: Newlib-nano POSIX stubs with direct UART `_write` retargeting.
+  - `firmware/stm32_kws/Makefile`: Comprehensive Makefile supporting `make host` (`libkws_pipeline.so`), `make arm_lib` (`libkws_pipeline_m33.a`), `make firmware` (`kws_stm32u585.elf` / `kws_stm32u585.bin`), and `make flash` (via `STM32_Programmer_CLI`).
+  - `firmware/stm32_kws/kws_serial_monitor.py`: Real-time Python serial HUD with automatic ST-LINK VCP detection, colored detection tags, and audio level streaming.
+- **Physical Silicon Memory Footprint:**
+  - **Flash (ROM):** `41,008 bytes` (~41 KB out of 2,048 KB = **2.0% Flash utilization**!)
+  - **SRAM (RAM):** `40,768 bytes` (~40.8 KB out of 784 KB = **5.1% SRAM utilization**!)
+- **Regression Testing:**
+  - **29/29 pytest tests PASS in 34.38s** (`test_kws_pipeline.py`, `test_micro_resnet.py`, `test_tier3_compiled_c.py`, `test_fashion_mnist_calibration.py`).
+
+### [Architecture Decisions & Silicon Realities]
+- **Hardware Sinc5 Decimation Settling Guardrail:** Discarded the first 200 ms of audio DMA data upon bootup to allow the MEMS charge pump and MDF 5th-order decimation filter pipeline to settle, preventing false trigger pops on power-on.
+- **Embedded C Struct Packing:** Weight headers use explicit static const initialized structs placed directly into read-only Flash (`.rodata`), avoiding heap allocations and guaranteeing deterministic memory layout.
+- **Sub-Microsecond Profiling:** Enabled the Cortex-M33 DWT cycle counter (`DWT->CYCCNT`) to profile inference latency with $6.25\text{ ns}$ resolution at 160 MHz.
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Tiny Tapeout SKY 26d Submission:** ✅ **MERGED & VERIFIED** (PR #86 green, Commit `85b17b98`, provisional Mux 76*).
+- **Pillar 6.0 (Baseline Emulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up):**
+  - **Milestone 1 (Turnkey Firmware Build System):** ✅ **100% COMPLETE (`kws_stm32u585.bin` built).**
+  - **Milestone 2 (Board Detection & SWD Flashing):** ⏳ **ACTIVE (Awaiting USB connection of STM32 B-U585I-IOT02A Discovery Kit).**
+  - **Milestone 3 (Live MEMS Mic Audio Ingestion):** Pending Milestone 2.
+  - **Milestone 4 (Real-Time Voice Classification & LED Test):** Pending Milestone 3.
+
+### [Next Steps]
+1. Prompt user to connect the **STM32 B-U585I-IOT02A Discovery Kit** to PC via USB-C (port `CN8`).
+2. Run `STM32_Programmer_CLI` to verify ST-LINK/V3E probe detection and flash `kws_stm32u585.bin`.
+3. Launch `kws_serial_monitor.py` to verify the live startup banner, audio streaming VU-meter, and voice keyword detections.
+
+## Previous Execution Run: 2026-11-07 17:02 (Run 98: Global & Workspace Skill `pedagogical-implementation-planning` & Mandatory Implementation Planning Rule in `AGENTS.md`)
 
 ### [Built & Documented]
 - **Global & Workspace Skill (`pedagogical-implementation-planning`):**
