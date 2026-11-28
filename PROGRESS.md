@@ -1,24 +1,26 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-27 22:30 (Run 100: Comprehensive Pin Assignment Audit against UM2839 Rev 4 & PMOD Header Alignment)
+## Last Execution Run: 2026-11-27 23:25 (Run 101: Live Hardware Spoken Testing, LED Engine Upgrade & 2-Step Acoustic Hardening Plan)
 
 ### [Built & Verified]
-- **Hardware Pin Assignment Audit (UM2839 Rev 4 Official Discovery Manual):**
-  - Audited all firmware pin configurations against the official ST user manual `FeasibilityStudy/um2839-discovery-kit-for-iot-node-with-stm32u5-series-stmicroelectronics.pdf`.
-  - **MEMS Microphones (U6, U7):** Verified `Mic1 (U6)` connected to `PE9` (CCK0) and `PE10` (SDINx) via ADF1; `Mic2 (U7)` connected to `PF10` (CCK1) and `PB1` (SDIN0) via MDF1. Matches `b_u585i_iot02a_audio.h` lines 143–161 and UM2839 Table 16.
-  - **Resolution of PE4 Discrepancy:** Clarified that `PE4` is connected to PMOD pin 7 (`STMOD+.1_INT`), while `PE9` is the true microphone clock. Firmware correctly uses `PE9`, explaining immediate hardware capture success.
-  - **User Button (B3):** Confirmed blue user button is labeled `B3` on silkscreen, connected to `PC13` with EXTI13 interrupt. (`B1` is Bluetooth module reset, `B2` is NRST). Matches `b_u585i_iot02a.h` lines 192–197 and UM2839 Table 23.
-  - **User LEDs (LD6, LD7):** Confirmed `LD7` (Green) on `PH7` and `LD6` (Red) on `PH6`. Verified active-low silicon drive requirement (illuminated when driven to $0\text{V}$), matching `BSP_LED_On` (`GPIO_PIN_RESET`) and UM2839 Table 23.
-  - **Virtual COM Port (USART1):** Confirmed `PA9` (TX) and `PA10` (RX) connected to ST-LINK/V3E USB-CDC bridge at 115,200 baud (8N1). Matches `b_u585i_iot02a.h` lines 212–227 and UM2839 Section 7.7.
-  - **PMOD Header (CN4):** Confirmed 2x6 right-angle connector is **`CN4`** (not `CN11`). Corrected outdated `CN11` references across `scim_coprocessor.c`, `.agents/skills/lab-hardware-inventory/SKILL.md`, and `docs/pillar6_2_voice_kws_guide.md`.
-  - **Stage 2 PMOD SPI Pinout:** Standard configuration (`PH13 = LOW`): `PA4` (NSS), `PE15` (MOSI), `PE14` (MISO), `PE13` (SCK), `PE4` (INT/BUSY), `PG7` (RST). Matches UM2839 Table 27.
-- **Regression Testing:**
-  - Built `libkws_pipeline.so` (`make -C firmware/stm32_kws host`).
-  - **29/29 pytest tests PASS in 34.2s** (`test_kws_pipeline.py`, `test_micro_resnet.py`, `test_tier3_compiled_c.py`, `test_fashion_mnist_calibration.py`).
+- **Hardware LED Engine & Visual Feedback Hardening (`firmware/stm32_kws/main.c`):**
+  - Added Power-On Self-Test (POST) diagnostic blink: alternates `LD7` (Green) and `LD6` (Red) 3 times ($120\text{ ms}$ each) on bootup to physically confirm GPIO output integrity.
+  - Implemented real-time Voice Activity Indication: `LD6` (Red) turns ON whenever acoustic energy breaks the silence gate ($\text{RMS} > 450$), giving immediate visual proof of microphone reception.
+  - Implemented $\sim 800\text{ ms}$ Match Persistence (8 hops at $96\text{ ms}$): When a keyword matches, `LD7` (Green) holds solidly for nearly a full second, eliminating the transient 32 ms flicker.
+  - Button `B3` visual feedback: Flashes both LEDs for $150\text{ ms}$ when pressed to confirm switching between 4-Class and 6-Class models.
+  - Recompiled and flashed turnkey binary `kws_stm32u585.bin` to physical silicon via ST-LINK/V3E SWD. Verified 100% download and reset.
+- **Acoustic & Temporal Root-Cause Analysis:**
+  - Formant Overlap Diagnosis: Identified why natural human speech defaulted to "YES" (the baseline synthetic "YES" chirp $500\text{--}2200\text{ Hz}$ directly overlaps human $F_1, F_2$ vowel formants, with no conversational vowels in the baseline synthetic negative training set).
+  - Temporal Dilution Diagnosis: Identified why fast speech ($150\text{ ms}$) required slow pronunciation (the fixed 32-frame GAP divider $\frac{1}{32}\sum f_t$ dilutes a 6-frame utterance by $\approx 78\%$).
+- **Implementation Plan Artifact Authored:**
+  - Created [`pillar6_2_acoustic_and_temporal_improvement_plan.md`](file:///home/juliusli/.gemini/antigravity/brain/1974838a-75a2-412f-a9f8-c824869db669/pillar6_2_acoustic_and_temporal_improvement_plan.md) (`RequestFeedback: true`) following `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
+  - Step 1: Adaptive Active-Frame Energy-Normalized Pooling in Host C firmware (eliminates fast speech dilution).
+  - Step 2: Multi-Formant Acoustic Retraining & Duration Augmentation in PyTorch QAT (eliminates phonetic overlap).
+  - User approved the 2-step improvement roadmap for tomorrow's execution.
 
 ### [Architecture Decisions & Silicon Realities]
-- **Active-Low LED Polarity:** The B-U585I-IOT02A ties LED anodes to $+3.3\text{V}$ through current-limiting resistors; pulling MCU GPIO to GND sinks current through the LED. The BSP handles this transparently via `HAL_GPIO_WritePin(..., GPIO_PIN_RESET)`.
-- **Sinc5 DC Bias High-Pass Calibration:** MEMS capacitive microphones produce a ~10,000 LSB DC offset through Sinc$^5$ decimation. Firmware applies dynamic mean subtraction to compute true acoustic AC-RMS, dropping idle ambient noise to 26–95 counts and enabling silence gating ($P_{\text{dyn}} = 0\text{ W}$).
+- **Adaptive Active-Frame Pooling vs. Static GAP:** Instead of statically dividing by 32, adaptive pooling computes $\text{GAP}_c = \frac{1}{\max(T_{\text{active}}, 1)} \sum_{t \in \text{Speech}} f_{c, t}$. This makes the activation dynamic range invariant to speaking speed ($150\text{ ms}$ to $700\text{ ms}$).
+- **Human Formant Modeling ($F_1/F_2$):** Modeling vocal tract resonant poles ($F_1 \approx 300\text{--}800\text{ Hz}$, $F_2 \approx 900\text{--}2500\text{ Hz}$) and fricative noise bursts (/s/ at $3500\text{--}4000\text{ Hz}$) enables the 96-byte model to distinguish real human phonemes without ballooning parameter count.
 
 ### [Current Pipeline State]
 - **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
@@ -27,16 +29,14 @@
 - **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up):**
-  - **Milestone 1 (Turnkey Firmware Build System):** ✅ **100% COMPLETE (`kws_stm32u585.bin` built).**
-  - **Milestone 2 (Board Detection & SWD Flashing):** ✅ **100% COMPLETE & VERIFIED ON HARDWARE** (Flashed via ST-LINK/V3E to `0x08000000`).
-  - **Milestone 3 (Live MEMS Mic Audio Ingestion & VU-Meter):** ✅ **100% COMPLETE & VERIFIED ON HARDWARE** (Verified over `/dev/ttyACM0` @ 115,200 baud).
-  - **Milestone 4 (Real-Time Voice Classification & LED Test):** ⏳ **ACTIVE (Ready for live spoken voice testing on bench).**
+  - **Milestones 1–3:** ✅ **100% COMPLETE & VERIFIED ON HARDWARE.**
+  - **Milestone 4 (Hardware Bench Demonstration):** ⏳ **IN PROGRESS** (Firmware live on board; approved 2-step hardening ready for tomorrow).
 
 ### [Next Steps]
-1. Run live spoken keyword testing on physical hardware: speak "YES", "NO", "STOP", "GO" into board microphones (`U6`/`U7`).
-2. Monitor live inference HUD: `.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py`.
-3. Verify Green LED (`LD7`) pulses on "YES"/"NO"/"GO", Red LED (`LD6`) pulses on "STOP", and button `B3` toggles 4-class / 6-class models.
-4. Prepare Stage 2 co-emulation wiring: jumper STM32 `CN4` to PYNQ-Z2 `PMODA`.
+1. Execute **Milestone 1**: Implement Adaptive Active-Frame Energy-Normalized Pooling in `firmware/stm32_kws/scim_coprocessor.c` and adjust frontend silence cutoff in `kws_mfcc.c`.
+2. Execute **Milestone 2**: Multi-Formant Phonetic Modeling and Duration Augmentation ($150\text{--}800\text{ ms}$) in `kws/kws_audio_frontend.py` & `train_kws_qat.py`.
+3. Execute **Milestone 3**: Export updated weights to `kws_weights_embedded.h`, verify 29/29 regression tests.
+4. Execute **Milestone 4**: Re-flash STM32 board and verify live fast-spoken keyword detection on bench.
 
 ## Previous Execution Run: 2026-11-07 17:02 (Run 98: Global & Workspace Skill `pedagogical-implementation-planning` & Mandatory Implementation Planning Rule in `AGENTS.md`)
 

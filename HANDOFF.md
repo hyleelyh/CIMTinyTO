@@ -1,22 +1,27 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Hardware Bring-Up & Pin Assignment Audit
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Hardware Bring-Up & 2-Step Improvement Plan
 
-- **Date:** 2026-11-27 22:30
+- **Date:** 2026-11-27 23:25
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
-- **Active Branch:** `main` (commit with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 PHYSICAL HARDWARE BRING-UP ON STM32 B-U585I-IOT02A (MILESTONE 4 ACTIVE)**
+- **Active Branch:** `main` (pushed with `[skip ci]`).
+- **Active Phase:** **PILLAR 6.2 PHYSICAL HARDWARE BRING-UP & ACOUSTIC HARDENING (MILESTONE 4)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
-- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), firmware running, streaming live audio telemetry on `/dev/ttyACM0`.
-- **Status:** **Pin Assignment Audit Complete & Flashed Firmware Running on Silicon:**
-  - **Comprehensive Pin Audit against UM2839 Rev 4 Completed:**
-    - Microphones `U6` (`PE9`/`PE10`) and `U7` (`PF10`/`PB1`) verified 100% matched to Table 16.
-    - Discrepancy resolved: `PE4` is PMOD Pin 7 (`STMOD+.1_INT`), while mic clock is `PE9`. Firmware was already correctly using `PE9`.
-    - User Button `B3` (`PC13`) and User LEDs `LD7` (Green `PH7`) / `LD6` (Red `PH6`, active low) verified 100% matched to Table 23.
-    - Virtual COM Port (`USART1` on `PA9`/`PA10`) verified 100% matched to Section 7.7.
-    - PMOD Header verified as **`CN4`** (corrected outdated `CN11` references across docs and driver stubs).
-  - **Live Hardware Ingestion Verified:** RMS ambient room noise at 26–95 counts; silence gating active ($P_{\text{dyn}} = 0\text{ W}$ standby).
-  - **Full Regression Suite:** 29/29 pytest tests pass in 34.2s.
-  - **Next Benchmark:** Live spoken keyword detection testing ("YES", "NO", "STOP", "GO").
+- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), running flashed firmware, streaming live audio telemetry on `/dev/ttyACM0`.
+- **Status Summary & Session Achievements:**
+  1. **Hardware LED Feedback Engine Deployed:**
+     - Added Power-On Self-Test (POST) 3-pulse alternating blink on `LD7` (Green) and `LD6` (Red).
+     - Added real-time Voice Activity Red LED (`LD6`) on acoustic energy detection.
+     - Added 8-hop (~800 ms) Keyword Match Green LED (`LD7`) hold timer.
+     - Added button `B3` visual toggle indicator.
+     - Built and flashed `kws_stm32u585.bin` to physical board over SWD.
+  2. **Acoustic & Temporal Root-Cause Analysis Completed:**
+     - "All speech defaults to YES": Explained by synthetic $500\text{--}2200\text{ Hz}$ rising chirp overlapping with human $F_1, F_2$ vocal tract vowel formants.
+     - "Must speak slowly": Explained by fixed 32-frame GAP dividing fast $150\text{ ms}$ speech by 32, diluting energy by $\approx 78\%$.
+  3. **Implementation Plan Artifact Authored & Approved:**
+     - Created [`pillar6_2_acoustic_and_temporal_improvement_plan.md`](file:///home/juliusli/.gemini/antigravity/brain/1974838a-75a2-412f-a9f8-c824869db669/pillar6_2_acoustic_and_temporal_improvement_plan.md).
+     - User explicitly approved the 2-step improvement plan.
+  4. **Regression Suite:** 29/29 pytest tests pass in 34.2s.
+  5. **Next Session Target:** Execute Milestone 1 (Adaptive Active-Frame Energy-Normalized Pooling in C firmware).
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.
