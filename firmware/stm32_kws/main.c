@@ -161,17 +161,25 @@ int main(void)
             continue;
         }
 
-        /* Shift sliding window left by 512 samples and append new audio */
+        /* Shift sliding window left by 512 samples and append new audio with DC offset removal */
+        int64_t chunk_sum = 0;
+        for (int i = 0; i < DMA_HALF_BUFFER_SAMPLES; i++) {
+            chunk_sum += new_samples[i];
+        }
+        int16_t dc_bias = (int16_t)(chunk_sum / DMA_HALF_BUFFER_SAMPLES);
+
         memmove(s_audio_sliding_window, 
                 &s_audio_sliding_window[DMA_HALF_BUFFER_SAMPLES], 
                 (AUDIO_WINDOW_SAMPLES - DMA_HALF_BUFFER_SAMPLES) * sizeof(int16_t));
-        memcpy(&s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - DMA_HALF_BUFFER_SAMPLES], 
-               new_samples, 
-               DMA_HALF_BUFFER_SAMPLES * sizeof(int16_t));
+        
+        for (int i = 0; i < DMA_HALF_BUFFER_SAMPLES; i++) {
+            s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - DMA_HALF_BUFFER_SAMPLES + i] = 
+                new_samples[i] - dc_bias;
+        }
 
         frame_counter++;
 
-        /* Compute RMS of the newest 512-sample chunk */
+        /* Compute AC-RMS (standard deviation) of the newest 512-sample chunk */
         uint32_t current_rms = Compute_RMS(new_samples, DMA_HALF_BUFFER_SAMPLES);
         int is_silent = (current_rms < silence_rms_threshold);
 
@@ -220,13 +228,20 @@ int main(void)
 }
 
 /**
-  * @brief Compute Root Mean Square (RMS) amplitude of audio frame.
+  * @brief Compute AC Root Mean Square (RMS / standard deviation) of audio frame.
   */
 static uint32_t Compute_RMS(const int16_t *samples, int count)
 {
+    if (count <= 0) return 0;
+    int64_t sum = 0;
+    for (int i = 0; i < count; i++) {
+        sum += samples[i];
+    }
+    int32_t mean = (int32_t)(sum / count);
+
     uint64_t sum_sq = 0;
     for (int i = 0; i < count; i++) {
-        int32_t val = (int32_t)samples[i];
+        int32_t val = (int32_t)samples[i] - mean;
         sum_sq += (uint64_t)(val * val);
     }
     return (uint32_t)sqrtf((float)(sum_sq / count));
