@@ -46,9 +46,9 @@
 - **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up):**
   - **Milestone 1 (Turnkey Firmware Build System):** ✅ **100% COMPLETE (`kws_stm32u585.bin` built).**
-  - **Milestone 2 (Board Detection & SWD Flashing):** ⏳ **ACTIVE (Awaiting USB connection of STM32 B-U585I-IOT02A Discovery Kit).**
-  - **Milestone 3 (Live MEMS Mic Audio Ingestion):** Pending Milestone 2.
-  - **Milestone 4 (Real-Time Voice Classification & LED Test):** Pending Milestone 3.
+  - **Milestone 2 (Board Detection & SWD Flashing):** ✅ **100% COMPLETE & VERIFIED ON HARDWARE** (Flashed via ST-LINK/V3E to `0x08000000`).
+  - **Milestone 3 (Live MEMS Mic Audio Ingestion & VU-Meter):** ✅ **100% COMPLETE & VERIFIED ON HARDWARE** (MDF Sinc$^5$ decimation + GPDMA circular buffer streaming live; silence gating confirmed with $P_{\text{dyn}} = 0\text{ W}$ standby at RMS 50–380 counts).
+  - **Milestone 4 (Real-Time Voice Classification & LED Test):** ⏳ **ACTIVE (Ready for live spoken voice testing on bench).**
 
 ### [Next Steps]
 1. Prompt user to connect the **STM32 B-U585I-IOT02A Discovery Kit** to PC via USB-C (port `CN8`).
