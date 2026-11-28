@@ -75,7 +75,7 @@ To manage physical connectivity, compute performance, and bench safety during **
 * **Architecture:** Ultra-low-power STM32U585AII6Q (Arm Cortex-M33 with TrustZone & DSP @ 160 MHz, 786 KB SRAM, 2 MB Flash).
 * **On-Board Industrial Sensors:**
   * `ISM330DHCX`: Industrial 3D accelerometer + 3D gyroscope (up to 6.6 kHz ODR, $\pm 16g$, vibration monitoring).
-  * `MP23DB01HP`: Dual digital MEMS microphones (high 65 dB SNR, direct hardware PDM/MDF interface).
+  * `MP23DB01HP`: Dual digital MEMS microphones (`U6` and `U7` between STMod+ connectors CN2/CN3, high 65 dB SNR, direct hardware PDM/MDF interface).
   * `VL53L5CX`: Multi-zone Time-of-Flight (ToF) infrared ranging sensor (8x8 depth array).
   * `IIS2MDC` (Magnetometer), `LPS22HH` (Barometer), `STTS22H` (Temperature).
 * **Connectivity:** Pmod connector (CN11), Arduino Uno V3 headers, STMod+ connectors, on-board Wi-Fi/BLE (MXCHIP EMW3080), ST-LINK/V3E.
