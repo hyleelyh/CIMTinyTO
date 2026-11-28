@@ -78,6 +78,18 @@ int main(void)
     BSP_LED_Init(LED_RED);
     BSP_PB_Init(BUTTON_USER, BUTTON_MODE_EXTI);
 
+    /* Diagnostic LED Self-Test: 3 alternating flashes so user physically sees both LEDs */
+    for (int i = 0; i < 3; i++) {
+        BSP_LED_On(LED_GREEN);
+        BSP_LED_Off(LED_RED);
+        HAL_Delay(120);
+        BSP_LED_Off(LED_GREEN);
+        BSP_LED_On(LED_RED);
+        HAL_Delay(120);
+    }
+    BSP_LED_Off(LED_GREEN);
+    BSP_LED_Off(LED_RED);
+
     /* 6. Initialize COM1 Virtual COM Port (115,200 baud, 8N1) */
     COM_InitTypeDef com_init = {
         .BaudRate = 115200,
@@ -126,12 +138,14 @@ int main(void)
     g_dma_full_cplt = 0;
 
     printf("[READY] Real-Time Acoustic Inference Running! Speak into board mics.\r\n");
-    printf("[INFO] Press USER Button (B1) to toggle 4-Class <-> 6-Class model.\r\n\r\n");
+    printf("[INFO] Press USER Button (B3) to toggle 4-Class <-> 6-Class model.\r\n\r\n");
 
     /* Baseline noise threshold in RMS counts (Full scale is 32768) */
     uint32_t silence_rms_threshold = 450; 
     uint32_t frame_counter = 0;
     int32_t logits[SCIM_COLS];
+    int match_hold_hops = 0;
+    int match_is_stop = 0;
 
     /* Main Audio Processing Loop */
     while (1)
@@ -143,6 +157,14 @@ int main(void)
             g_button_pressed = 0;
             s_active_model_idx = 1 - s_active_model_idx;
             s_active_config = (s_active_model_idx == 0) ? &kws_config_4class : &kws_config_6class;
+
+            /* Visual confirmation on button press: flash both LEDs briefly */
+            BSP_LED_On(LED_GREEN);
+            BSP_LED_On(LED_RED);
+            HAL_Delay(150);
+            BSP_LED_Off(LED_GREEN);
+            BSP_LED_Off(LED_RED);
+
             printf("\r\n>>> [SWITCH] Active Model Changed to: %s (%d Classes) <<<\r\n\r\n",
                    (s_active_model_idx == 0) ? "KWS-SCIM-16 (4-Class)" : "KWS-SCIM-16 (6-Class)",
                    s_active_config->num_classes);
@@ -193,8 +215,19 @@ int main(void)
 
         if (is_silent) {
             /* Silence Gating: Zero dynamic power in macro */
-            BSP_LED_Off(LED_GREEN);
-            BSP_LED_Off(LED_RED);
+            if (match_hold_hops > 0) {
+                match_hold_hops--;
+                if (match_is_stop) {
+                    BSP_LED_On(LED_RED);
+                    BSP_LED_Off(LED_GREEN);
+                } else {
+                    BSP_LED_On(LED_GREEN);
+                    BSP_LED_Off(LED_RED);
+                }
+            } else {
+                BSP_LED_Off(LED_GREEN);
+                BSP_LED_Off(LED_RED);
+            }
             printf(" | Mode: IDLE (P_dyn = 0 W)\r\n");
         } else {
             /* Voice Active: Run SCIM Neural Network Inference */
@@ -207,19 +240,35 @@ int main(void)
             int32_t score = logits[pred_class];
 
             /* Confident Keyword Detected */
-            if (pred_class >= 2 && score > 100) {
+            if (pred_class >= 2 && score > 50) {
+                match_hold_hops = 8; /* Hold match indicator for ~768 ms */
                 if (strcmp(class_name, "stop") == 0) {
+                    match_is_stop = 1;
                     BSP_LED_On(LED_RED);
                     BSP_LED_Off(LED_GREEN);
                 } else {
+                    match_is_stop = 0;
                     BSP_LED_On(LED_GREEN);
                     BSP_LED_Off(LED_RED);
                 }
                 printf(" | [MATCH] >> %s << (Score: %ld, Latency: %ld us)\r\n", 
                        class_name, (long)score, (long)latency_us);
             } else {
-                BSP_LED_Off(LED_GREEN);
-                BSP_LED_Off(LED_RED);
+                /* General voice activity */
+                if (match_hold_hops > 0) {
+                    match_hold_hops--;
+                    if (match_is_stop) {
+                        BSP_LED_On(LED_RED);
+                        BSP_LED_Off(LED_GREEN);
+                    } else {
+                        BSP_LED_On(LED_GREEN);
+                        BSP_LED_Off(LED_RED);
+                    }
+                } else {
+                    /* Red LED signals voice acoustic detection */
+                    BSP_LED_Off(LED_GREEN);
+                    BSP_LED_On(LED_RED);
+                }
                 printf(" | [VOICE] %s (Score: %ld, Latency: %ld us)\r\n", 
                        class_name, (long)score, (long)latency_us);
             }
