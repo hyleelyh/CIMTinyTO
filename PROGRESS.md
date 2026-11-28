@@ -3,6 +3,10 @@
 ## Last Execution Run: 2026-11-26 16:35 (Run 99: Antigravity 2.0 Upgrade to v44.9.1 & Pillar 6.2 Physical Hardware Bring-Up Milestone 1 Complete)
 
 ### [Built & Verified]
+- **Makefile Target Harmonization:**
+  - Added `arm` as an explicit alias for `arm_lib` in [`firmware/stm32_kws/Makefile`](file:///home/juliusli/Documents/AntiG/CIMTinyTO/firmware/stm32_kws/Makefile). Both `make -C firmware/stm32_kws arm` and `make -C firmware/stm32_kws all` now build cleanly.
+  - Verified static archive compilation: `libkws_pipeline_m33.a` ($9.8\text{ KB}$, 3 object files: `kws_mfcc`, `scim_coprocessor`, `kws_pipeline`).
+  - Added Cascaded Integrator-Comb (CIC) filter foundational literature to `FeasibilityStudy/CascadedIntegratorComb/` (Hogenauer, Lyons, Donadio, VLSI implementations).
 - **Antigravity 2.0 Platform Upgrade:**
   - Upgraded local installation at `~/.local/share/antigravity` from v44.5.1 (2.29.1) to v44.9.1.
   - Verified atomic directory swap and preserved verified rollback snapshot at `~/.local/share/antigravity_v2.29.1_backup`.
