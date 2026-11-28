@@ -14,7 +14,7 @@ void scim_coprocessor_init(void) {
     /* 
      * On physical STM32U585 hardware:
      * - Configures SPI1 or SPI2 Master mode (CPOL=0, CPHA=0, 8-bit, 20 MHz).
-     * - Configures PMOD (CN11) GPIO pins for CS_N, RESET_N, and BUSY.
+     * - Configures PMOD (CN4) GPIO pins for CS_N, RESET_N, and BUSY.
      */
     scim_coprocessor_reset();
 }

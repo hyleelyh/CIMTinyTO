@@ -78,7 +78,7 @@ To manage physical connectivity, compute performance, and bench safety during **
   * `MP23DB01HP`: Dual digital MEMS microphones (`U6` and `U7` between STMod+ connectors CN2/CN3, high 65 dB SNR, direct hardware PDM/MDF interface).
   * `VL53L5CX`: Multi-zone Time-of-Flight (ToF) infrared ranging sensor (8x8 depth array).
   * `IIS2MDC` (Magnetometer), `LPS22HH` (Barometer), `STTS22H` (Temperature).
-* **Connectivity:** Pmod connector (CN11), Arduino Uno V3 headers, STMod+ connectors, on-board Wi-Fi/BLE (MXCHIP EMW3080), ST-LINK/V3E.
+* **Connectivity:** Pmod connector (CN4), Arduino Uno V3 headers, STMod+ connectors, on-board Wi-Fi/BLE (MXCHIP EMW3080), ST-LINK/V3E.
 * **Logic Levels:** Safe **$+3.3\text{V}$ LVCMOS**.
 * **Primary Role:** Audio Keyword Spotting (dual mics) and Industrial Motor Vibration Anomaly Detection (ISM330DHCX).
 

@@ -20,7 +20,7 @@ Voice Keyword Spotting (KWS) is the primary acoustic wake-word mechanism in edge
 |  +---------------------+        +--------------------+        +---------------------+                 | |
 +-------------------------------------------------------------------------------------------------------|-+
                                                                                                         |
-                         3.3V LVCMOS SPI / PMOD Interface (CN11 Header)                                 |
+                         3.3V LVCMOS SPI / PMOD Interface (CN4 Header)                                  |
                                                                                                         |
 +-------------------------------------------------------------------------------------------------------v-+
 |                                 CIMTinyTO Coprocessor (Sky130 / PYNQ-Z2)                                |
@@ -142,7 +142,7 @@ The complete acoustic wake-word intelligence model resides in **96 bytes of stor
 ## 5. Physical Silicon Realities & Interconnect Design
 
 ### 5.1 Voltage Level Compatibility & Electrical Safety
-* **STM32 B-U585I-IOT02A I/O Voltage:** Fixed $+3.3\text{V}$ LVCMOS on all GPIOs, PMOD (CN11), and Arduino headers.
+* **STM32 B-U585I-IOT02A I/O Voltage:** Fixed $+3.3\text{V}$ LVCMOS on all GPIOs, PMOD (CN4), and Arduino headers.
 * **CIMTinyTO Sky130 ASIC I/O Voltage:** $+3.3\text{V}$ LVCMOS on all peripheral pads (`sky130_fd_io`).
 * **PYNQ-Z2 FPGA PMOD Voltage:** $+3.3\text{V}$ LVCMOS.
 * **Silicon Safety Verdict:** The STM32, PYNQ-Z2, and Sky130 ASIC operate at **identical $+3.3\text{V}$ logic levels**. No external level shifters or voltage dividers are required. Direct ribbon cable connection between PMOD connectors is 100% electrically safe.
