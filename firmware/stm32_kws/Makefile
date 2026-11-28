@@ -80,7 +80,7 @@ TARGET_ARM_LIB  = libkws_pipeline_m33.a
 TARGET_FW_ELF   = kws_stm32u585.elf
 TARGET_FW_BIN   = kws_stm32u585.bin
 
-.PHONY: all host arm_lib firmware flash clean
+.PHONY: all host arm arm_lib firmware flash clean
 
 all: host arm_lib firmware
 
@@ -91,6 +91,7 @@ $(TARGET_HOST_LIB): $(KWS_SRCS)
 	$(CC_HOST) $(CFLAGS_HOST) $(LDFLAGS_HOST) -o $@ $^
 
 # 2. ARM Cortex-M33 Static Library
+arm: arm_lib
 arm_lib: $(TARGET_ARM_LIB)
 
 $(BUILD_DIR)/%.arm.o: %.c | $(BUILD_DIR)
