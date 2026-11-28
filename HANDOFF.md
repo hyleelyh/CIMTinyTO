@@ -1,27 +1,22 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Hardware Bring-Up & 2-Step Improvement Plan
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Milestone 1 Complete
 
-- **Date:** 2026-11-27 23:25
+- **Date:** 2026-11-28 08:50
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 PHYSICAL HARDWARE BRING-UP & ACOUSTIC HARDENING (MILESTONE 4)**
+- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (MILESTONE 1 COMPLETE -> MILESTONE 2 READY)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
-- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), running flashed firmware, streaming live audio telemetry on `/dev/ttyACM0`.
+- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), running flashed firmware `kws_stm32u585.bin` with adaptive pooling enabled.
 - **Status Summary & Session Achievements:**
-  1. **Hardware LED Feedback Engine Deployed:**
-     - Added Power-On Self-Test (POST) 3-pulse alternating blink on `LD7` (Green) and `LD6` (Red).
-     - Added real-time Voice Activity Red LED (`LD6`) on acoustic energy detection.
-     - Added 8-hop (~800 ms) Keyword Match Green LED (`LD7`) hold timer.
-     - Added button `B3` visual toggle indicator.
-     - Built and flashed `kws_stm32u585.bin` to physical board over SWD.
-  2. **Acoustic & Temporal Root-Cause Analysis Completed:**
-     - "All speech defaults to YES": Explained by synthetic $500\text{--}2200\text{ Hz}$ rising chirp overlapping with human $F_1, F_2$ vocal tract vowel formants.
-     - "Must speak slowly": Explained by fixed 32-frame GAP dividing fast $150\text{ ms}$ speech by 32, diluting energy by $\approx 78\%$.
-  3. **Implementation Plan Artifact Authored & Approved:**
-     - Created [`pillar6_2_acoustic_and_temporal_improvement_plan.md`](file:///home/juliusli/.gemini/antigravity/brain/1974838a-75a2-412f-a9f8-c824869db669/pillar6_2_acoustic_and_temporal_improvement_plan.md).
-     - User explicitly approved the 2-step improvement plan.
-  4. **Regression Suite:** 29/29 pytest tests pass in 34.2s.
-  5. **Next Session Target:** Execute Milestone 1 (Adaptive Active-Frame Energy-Normalized Pooling in C firmware).
+  1. **Milestone 1 Completed & Verified:**
+     - `scim_adaptive_average_pool()` implemented in C and Python model: dynamically averages across active speech frames ($T_{\text{active}}$) where Mel energy exceeds 120 counts.
+     - Fast speech ($150\text{--}250\text{ ms}$) dynamic range fully preserved (no longer diluted by 26 frames of silence).
+     - Frontend silence cutoff calibrated to $-38\text{ dB}$ (preserves soft speech and plosive bursts while rejecting ambient room noise).
+     - Added `test_fast_speech_adaptive_pooling_parity()` in `test/test_kws_pipeline.py`.
+     - Full regression suite: **30/30 pytest tests pass in 35.01s** (0 LSB discrepancy).
+     - Turnkey firmware `kws_stm32u585.bin` built and flashed to `0x08000000` over SWD, verified 100%, reset performed.
+  2. **Next Milestone (Milestone 2):**
+     - Multi-Formant Phonetic Modeling & Duration Augmentation in PyTorch QAT (`kws/kws_audio_frontend.py` & `kws/train_kws_qat.py`).
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.

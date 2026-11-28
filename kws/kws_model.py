@@ -256,9 +256,18 @@ class FixedPointKWSModel:
             y_clamped = np.clip(y_scaled, 0, 255).astype(np.uint8)
             feat2[:, t] = y_clamped
 
-        # 4. Host DSP: Global Temporal Average Pooling (GAP) across 32 frames
-        # Integer average: sum(feat2, axis=1) // num_frames
-        gap_vec = (np.sum(feat2.astype(np.int32), axis=1) + (num_frames // 2)) // num_frames
+        # 4. Host DSP: Adaptive Active-Frame Average Pooling
+        # Energy-normalized across active speech frames to preserve dynamic range on fast speech
+        col_energy = np.sum(input_spec_16x32.astype(np.int32), axis=0)  # (32,)
+        active_mask = col_energy > 120
+        num_active = int(np.sum(active_mask))
+        if num_active == 0:
+            active_mask = np.ones(num_frames, dtype=bool)
+            num_active = num_frames
+
+        # Integer average over active frames only with half-up rounding
+        active_sum = np.sum(feat2[:, active_mask].astype(np.int32), axis=1)
+        gap_vec = (active_sum + (num_active // 2)) // num_active
         gap_vec = np.clip(gap_vec, 0, 255).astype(np.uint8)
 
         # 5. Tile 2: Classifier Head

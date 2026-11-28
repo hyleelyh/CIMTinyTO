@@ -91,6 +91,10 @@ class TestCPipelineAndNumericalParity:
             self.w4 = json.load(f)
         self.py_model_4 = FixedPointKWSModel(self.w4)
 
+        with open('kws/kws_weights_6class.json', 'r') as f:
+            self.w6 = json.load(f)
+        self.py_model_6 = FixedPointKWSModel(self.w6)
+
     def test_c_vs_python_spectrogram_parity(self):
         """Verifies C FFT + Mel filterbank matches Python within 1 LSB."""
         for kw in ['silence', 'yes', 'no', 'stop']:
@@ -136,6 +140,27 @@ class TestCPipelineAndNumericalParity:
             pcm = (audio * 32767.0).astype(np.int16)
             pred_idx, pred_name, logits = self.c_model_6.infer(pcm)
             assert pred_name == kw, f"Expected {kw}, predicted {pred_name} (logits: {logits})"
+
+    def test_fast_speech_adaptive_pooling_parity(self):
+        """Verifies adaptive active-frame pooling preserves bit-exact 0 LSB C vs Python parity on fast 200ms speech."""
+        for kw in ['yes', 'no', 'stop', 'go']:
+            audio = generate_synthetic_audio(kw)
+            # Create fast 250ms utterance embedded in 1-second buffer
+            fast_audio = np.zeros_like(audio)
+            sub = audio[int(0.2 * 16000):int(0.45 * 16000)]
+            fast_audio[int(0.2 * 16000):int(0.2 * 16000) + len(sub)] = sub
+            pcm = (fast_audio * 32767.0).astype(np.int16)
+
+            c_idx, c_name, c_logits = self.c_model_6.infer(pcm)
+            c_spec = self.c_model_6.extract_spectrogram(pcm)
+            py_logits, py_idx, py_name = self.py_model_6.forward(c_spec)
+
+            diff = np.abs(c_logits - py_logits)
+            assert diff.max() == 0, f"Discrepancy for fast {kw}: C logits={c_logits}, Py logits={py_logits}"
+            assert c_idx == py_idx
+            assert c_name == py_name
+            # Verify fast speech is not erroneously diluted to silence
+            assert c_name != 'silence', f"Fast utterance {kw} was falsely diluted to silence!"
 
     def test_gate0_stochastic_tile_simulation_parity(self):
         """Verifies Gate 0 stochastic simulation matches true mathematical dot product within 0.5%."""

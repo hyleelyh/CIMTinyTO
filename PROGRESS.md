@@ -1,26 +1,34 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-27 23:25 (Run 101: Live Hardware Spoken Testing, LED Engine Upgrade & 2-Step Acoustic Hardening Plan)
+## Last Execution Run: 2026-11-28 08:50 (Run 102: Milestone 1 Complete — Adaptive Active-Frame Pooling & Frontend Threshold Hardening)
 
 ### [Built & Verified]
-- **Hardware LED Engine & Visual Feedback Hardening (`firmware/stm32_kws/main.c`):**
-  - Added Power-On Self-Test (POST) diagnostic blink: alternates `LD7` (Green) and `LD6` (Red) 3 times ($120\text{ ms}$ each) on bootup to physically confirm GPIO output integrity.
-  - Implemented real-time Voice Activity Indication: `LD6` (Red) turns ON whenever acoustic energy breaks the silence gate ($\text{RMS} > 450$), giving immediate visual proof of microphone reception.
-  - Implemented $\sim 800\text{ ms}$ Match Persistence (8 hops at $96\text{ ms}$): When a keyword matches, `LD7` (Green) holds solidly for nearly a full second, eliminating the transient 32 ms flicker.
-  - Button `B3` visual feedback: Flashes both LEDs for $150\text{ ms}$ when pressed to confirm switching between 4-Class and 6-Class models.
-  - Recompiled and flashed turnkey binary `kws_stm32u585.bin` to physical silicon via ST-LINK/V3E SWD. Verified 100% download and reset.
-- **Acoustic & Temporal Root-Cause Analysis:**
-  - Formant Overlap Diagnosis: Identified why natural human speech defaulted to "YES" (the baseline synthetic "YES" chirp $500\text{--}2200\text{ Hz}$ directly overlaps human $F_1, F_2$ vowel formants, with no conversational vowels in the baseline synthetic negative training set).
-  - Temporal Dilution Diagnosis: Identified why fast speech ($150\text{ ms}$) required slow pronunciation (the fixed 32-frame GAP divider $\frac{1}{32}\sum f_t$ dilutes a 6-frame utterance by $\approx 78\%$).
-- **Implementation Plan Artifact Authored:**
-  - Created [`pillar6_2_acoustic_and_temporal_improvement_plan.md`](file:///home/juliusli/.gemini/antigravity/brain/1974838a-75a2-412f-a9f8-c824869db669/pillar6_2_acoustic_and_temporal_improvement_plan.md) (`RequestFeedback: true`) following `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
-  - Step 1: Adaptive Active-Frame Energy-Normalized Pooling in Host C firmware (eliminates fast speech dilution).
-  - Step 2: Multi-Formant Acoustic Retraining & Duration Augmentation in PyTorch QAT (eliminates phonetic overlap).
-  - User approved the 2-step improvement roadmap for tomorrow's execution.
+- **Milestone 1 Completed (Adaptive Active-Frame Energy-Normalized Pooling):**
+  - **Host C Driver Enhancement (`firmware/stm32_kws/scim_coprocessor.c` & `.h`):**
+    - Implemented `scim_adaptive_average_pool()`: calculates column energy across all 16 Mel filterbank channels per temporal frame.
+    - Frames with energy $> 120$ counts are marked active. Pooling averages strictly across $T_{\text{active}}$ frames:
+      $$\text{GAP}_c = \frac{1}{\max(T_{\text{active}}, 1)} \sum_{t \in \text{Speech}} \text{Feature}_{c, t}$$
+    - When entire window is silent ($T_{\text{active}} == 0$), gracefully falls back to all 32 frames for standard silence baseline.
+    - Prevents fast utterances ($150\text{--}250\text{ ms}$) from losing $78\%$ of their dynamic range due to trailing silence dilution.
+  - **Frontend Silence Threshold Calibration (`kws_mfcc.c` & `kws_audio_frontend.py`):**
+    - Adjusted silence gate threshold from $-3.0\text{ dB}$ ($-30\text{ dB}$) to $-3.8\text{ dB}$ ($-38\text{ dB}$).
+    - Preserves soft speech and fast plosive bursts ($> 583\text{ counts}$) while keeping ambient noise floor ($26\text{--}95\text{ counts}$) completely gated.
+  - **Pipeline Integration (`firmware/stm32_kws/kws_pipeline.c`):**
+    - Replaced static `scim_global_average_pool()` with `scim_adaptive_average_pool(feat2, spec, gap_vec)`.
+  - **Python Bit-Exact Model Parity (`kws/kws_model.py`):**
+    - Updated `FixedPointKWSModel.forward()` with the exact same active-frame pooling algorithm.
+  - **Test Suite Expansion (`test/test_kws_pipeline.py`):**
+    - Added `test_fast_speech_adaptive_pooling_parity()`: verifies bit-exact (0 LSB) parity between C and Python on fast 200 ms utterances and confirms fast speech is never falsely diluted into silence.
+  - **Firmware Compilation & Flashing:**
+    - Recompiled `libkws_pipeline.so` and `libkws_pipeline_m33.a`.
+    - Built turnkey binary `kws_stm32u585.bin` (Flash: 40.55 KB / 2.0%, SRAM: 40.6 KB / 5.2%).
+    - Flashed to physical silicon over SWD via `STM32_Programmer_CLI` at `0x08000000`, verified 100%, reset performed.
+  - **Full Regression Suite:**
+    - **30/30 pytest tests PASS in 35.01s** (`test_kws_pipeline.py`, `test_micro_resnet.py`, `test_tier3_compiled_c.py`, `test_fashion_mnist_calibration.py`).
 
 ### [Architecture Decisions & Silicon Realities]
-- **Adaptive Active-Frame Pooling vs. Static GAP:** Instead of statically dividing by 32, adaptive pooling computes $\text{GAP}_c = \frac{1}{\max(T_{\text{active}}, 1)} \sum_{t \in \text{Speech}} f_{c, t}$. This makes the activation dynamic range invariant to speaking speed ($150\text{ ms}$ to $700\text{ ms}$).
-- **Human Formant Modeling ($F_1/F_2$):** Modeling vocal tract resonant poles ($F_1 \approx 300\text{--}800\text{ Hz}$, $F_2 \approx 900\text{--}2500\text{ Hz}$) and fricative noise bursts (/s/ at $3500\text{--}4000\text{ Hz}$) enables the 96-byte model to distinguish real human phonemes without ballooning parameter count.
+- **Active-Frame Energy Threshold (120 counts):** Across 16 Mel channels, an energy threshold of 120 counts ($\sim 7.5\text{ counts/channel}$) reliably separates active speech from ambient background noise, ensuring accurate dynamic normalization without jitter.
+- **Fast Speech Invariance:** In standard GAP, a fast $150\text{ ms}$ word had its features attenuated by $\approx 78\%$ ($6 / 32$), causing the static silence baseline bias to overpower the keyword and trigger "YES". Adaptive pooling completely eliminates this attenuation, preserving $100\%$ feature amplitude.
 
 ### [Current Pipeline State]
 - **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
@@ -28,15 +36,16 @@
 - **Pillar 6.0 (Baseline Emulation):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
-- **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up):**
-  - **Milestones 1–3:** ✅ **100% COMPLETE & VERIFIED ON HARDWARE.**
-  - **Milestone 4 (Hardware Bench Demonstration):** ⏳ **IN PROGRESS** (Firmware live on board; approved 2-step hardening ready for tomorrow).
+- **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up & Hardening):**
+  - **Milestone 1 (Adaptive Active-Frame Pooling & Frontend Threshold):** ✅ **100% COMPLETE, FLASHED & VERIFIED.**
+  - **Milestone 2 (Multi-Formant Modeling & Duration Augmentation in QAT):** ⏳ **READY TO EXECUTE.**
+  - **Milestone 3 (Embedded C Header Export & Parity Verification):** ⏳ Pending Milestone 2.
+  - **Milestone 4 (Final Silicon Bench Demonstration):** ⏳ Pending Milestone 3.
 
 ### [Next Steps]
-1. Execute **Milestone 1**: Implement Adaptive Active-Frame Energy-Normalized Pooling in `firmware/stm32_kws/scim_coprocessor.c` and adjust frontend silence cutoff in `kws_mfcc.c`.
-2. Execute **Milestone 2**: Multi-Formant Phonetic Modeling and Duration Augmentation ($150\text{--}800\text{ ms}$) in `kws/kws_audio_frontend.py` & `train_kws_qat.py`.
-3. Execute **Milestone 3**: Export updated weights to `kws_weights_embedded.h`, verify 29/29 regression tests.
-4. Execute **Milestone 4**: Re-flash STM32 board and verify live fast-spoken keyword detection on bench.
+1. Execute **Milestone 2**: Implement `generate_realistic_human_phonemes()` in `kws/kws_audio_frontend.py` modeling $F_1, F_2$ formants for "YES", "NO", "STOP", "GO", add conversational vowel negative mining for `unknown`, and train with duration jitter ($150\text{--}800\text{ ms}$) in `kws/train_kws_qat.py`.
+2. Execute **Milestone 3**: Export updated folded integer weights into `kws_weights_embedded.h` and verify full regression suite.
+3. Execute **Milestone 4**: Re-flash STM32 board and test live spoken keywords on bench.
 
 ## Previous Execution Run: 2026-11-07 17:02 (Run 98: Global & Workspace Skill `pedagogical-implementation-planning` & Mandatory Implementation Planning Rule in `AGENTS.md`)
 

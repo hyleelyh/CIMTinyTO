@@ -40,9 +40,9 @@ int kws_pipeline_run(const KWSConfig_t *config, const int16_t *pcm_audio, int32_
     uint8_t feat2[SCIM_COLS][SCIM_NUM_FRAMES];
     scim_execute_stationary_layer(feat1_smooth, cfg->tile1_mult, cfg->tile1_bias, cfg->tile1_shift, feat2);
 
-    /* 5. Host DSP: Global Temporal Average Pooling (GAP) */
+    /* 5. Host DSP: Adaptive Active-Frame Average Pooling */
     uint8_t gap_vec[SCIM_ROWS];
-    scim_global_average_pool(feat2, gap_vec);
+    scim_adaptive_average_pool(feat2, spec, gap_vec);
 
     /* 6. Classifier Head (SCIM Tile 2): Dense linear projection */
     scim_classify_head(gap_vec, cfg->classifier_weights, cfg->classifier_biases, cfg->num_classes, logits_out);

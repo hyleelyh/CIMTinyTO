@@ -154,7 +154,7 @@ def extract_mel_filterbank(
 def quantize_spectrogram_to_uint8(
     log_mel_spec: np.ndarray,
     dyn_range_db: float = 60.0,
-    silence_threshold_db: float = -30.0,
+    silence_threshold_db: float = -38.0,
 ) -> np.ndarray:
     """
     Quantize floating-point log-Mel spectrogram to unsigned 8-bit integers [0, 255].

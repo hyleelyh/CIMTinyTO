@@ -233,8 +233,8 @@ void kws_mfcc_extract_spectrogram(
         }
     }
 
-    /* Silence gating threshold: -3.0 in log10 power is -30 dB */
-    if (max_val < -3.0f) {
+    /* Silence gating threshold: -3.8 in log10 power is -38 dB (preserves soft speech and fast plosives) */
+    if (max_val < -3.8f) {
         memset(spec_uint8_16x32, 0, KWS_NUM_MEL_BINS * KWS_NUM_FRAMES * sizeof(uint8_t));
         return;
     }

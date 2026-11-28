@@ -82,6 +82,17 @@ void scim_global_average_pool(
 );
 
 /**
+ * @brief Host Cortex-M33 Adaptive Active-Frame Average Pooling across speech frames.
+ * Averages only across frames with active acoustic speech energy (spec column sum > 120),
+ * preserving full 8-bit dynamic range for fast 150-250 ms speech without silence dilution.
+ */
+void scim_adaptive_average_pool(
+    const uint8_t in_feat[SCIM_ROWS][SCIM_NUM_FRAMES],
+    const uint8_t spec_in[SCIM_ROWS][SCIM_NUM_FRAMES],
+    uint8_t gap_out_16[SCIM_ROWS]
+);
+
+/**
  * @brief Evaluate Dense Classifier Head dot product and add integer biases.
  */
 void scim_classify_head(

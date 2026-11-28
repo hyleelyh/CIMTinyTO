@@ -128,6 +128,58 @@ void scim_global_average_pool(
     }
 }
 
+void scim_adaptive_average_pool(
+    const uint8_t in_feat[SCIM_ROWS][SCIM_NUM_FRAMES],
+    const uint8_t spec_in[SCIM_ROWS][SCIM_NUM_FRAMES],
+    uint8_t gap_out_16[SCIM_ROWS]
+) {
+    /*
+     * Adaptive Active-Frame Energy-Normalized Pooling:
+     * 1. Detect which temporal frames contain active acoustic speech energy
+     *    by computing the column energy sum across 16 Mel filterbank channels.
+     * 2. Average ONLY across active frames to prevent trailing silence from
+     *    diluting the 8-bit dynamic range of fast (150-250 ms) utterances.
+     */
+    uint8_t active_mask[SCIM_NUM_FRAMES];
+    int num_active = 0;
+
+    for (int t = 0; t < SCIM_NUM_FRAMES; t++) {
+        uint32_t col_energy = 0;
+        for (int r = 0; r < SCIM_ROWS; r++) {
+            col_energy += spec_in[r][t];
+        }
+        /* Active frame threshold: column energy > 120 counts */
+        if (col_energy > 120) {
+            active_mask[t] = 1;
+            num_active++;
+        } else {
+            active_mask[t] = 0;
+        }
+    }
+
+    /* Fallback: if entire window is silence, pool across all 32 frames */
+    if (num_active == 0) {
+        for (int t = 0; t < SCIM_NUM_FRAMES; t++) {
+            active_mask[t] = 1;
+        }
+        num_active = SCIM_NUM_FRAMES;
+    }
+
+    /* 3. Compute energy-normalized average over active frames */
+    for (int c = 0; c < SCIM_ROWS; c++) {
+        uint32_t sum = 0;
+        for (int t = 0; t < SCIM_NUM_FRAMES; t++) {
+            if (active_mask[t]) {
+                sum += in_feat[c][t];
+            }
+        }
+        /* Integer division with half-up rounding */
+        uint32_t avg = (sum + (uint32_t)(num_active >> 1)) / (uint32_t)num_active;
+        if (avg > 255) avg = 255;
+        gap_out_16[c] = (uint8_t)avg;
+    }
+}
+
 void scim_classify_head(
     const uint8_t gap_16[SCIM_ROWS],
     const int8_t class_weights[SCIM_COLS][SCIM_ROWS],
