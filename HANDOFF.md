@@ -1,21 +1,22 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Diagnostic Analysis & Real Speech Enrollment Plan Authored
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Personal Voice Enrollment & Streaming Protocol Flashed
 
-- **Date:** 2026-11-28 21:15
+- **Date:** 2026-11-28 21:55
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (PLANNING ARTIFACT AUTHORED -> AWAITING APPROVAL)**
+- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (PERSONAL CALIBRATION WIZARD FLASHED & READY)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
 - **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), programmed with firmware `kws_stm32u585.bin`, live on `/dev/ttyACM0` (115,200 baud).
 - **Status Summary & Session Achievements:**
-  1. **Diagnostic Breakthrough on Live Hardware Logs:**
-     - Identified why "STOP" was never matching (`stop` logit $-100$ to $-125$ due to negative weights in synthetic model).
-     - Identified why "GO" and "NO" cross-contaminate (identical back vowel `/oʊ/` decay matching `go` positive weights).
-     - Evaluated model on real Google Speech Commands v2 files, proving the sim-to-real gap (stop: 6.0% acc, go: 4.0% acc).
-     - Highlighted the 96-byte representational boundary on multi-speaker generalist models vs. personal edge enrollment (>95% accuracy).
-  2. **Pedagogical Implementation Plan Authored:**
-     - Authored `pillar6_2_real_speech_calibration_and_enrollment_plan.md` with 4 milestones.
-     - Awaiting user review and approval before beginning implementation.
+  1. **Milestones 1–4 Completed:**
+     - Grounded base model with real speech acoustic modeling; verified bit-exact 0 LSB parity.
+     - Implemented zero-copy USART1 spectrogram streaming in `main.c` (Commands `'C'` and `'S'`).
+     - Built turnkey terminal enrollment engine `scripts/enroll_user_voice.py` (3-shot personal vocal tract adaptation).
+     - Recompiled firmware (`kws_stm32u585.bin`) and flashed to board over SWD.
+     - **30/30 pytest tests PASS in 35.26s** across all design pillars.
+  2. **Ready for User Live Calibration:**
+     - Run `.venv/bin/python3 scripts/enroll_user_voice.py` to record your voice and deploy personalized weights.
+     - Monitor live recognition with `.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py`.
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.

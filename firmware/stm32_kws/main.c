@@ -38,6 +38,11 @@ volatile uint32_t g_button_pressed = 0;
 static int s_active_model_idx = 1; /* Default to 6-Class */
 static const KWSConfig_t *s_active_config = &kws_config_6class;
 
+/* Spectrogram Streaming Protocol for Remote Calibration & Voice Enrollment */
+static int s_capture_mode = 0;        /* 0 = Normal, 1 = Armed for Speech, 2 = Armed for Silence */
+static int s_speech_active_count = 0; /* Consecutive chunks with RMS > 200 */
+static uint32_t s_speech_peak_rms = 0;
+
 /* Private Function Prototypes */
 static void SystemClock_Config(void);
 static void CACHE_Enable(void);
@@ -45,6 +50,7 @@ static void DWT_Init(void);
 static void Print_Banner(void);
 static uint32_t Compute_RMS(const int16_t *samples, int count);
 static void Print_VU_Meter(uint32_t rms, int is_silent);
+static void Transmit_Spectrogram_Frame(const uint8_t spec[KWS_NUM_MEL_BINS][KWS_NUM_FRAMES], uint32_t peak_rms);
 
 /**
   * @brief Retarget printf to COM1 Virtual COM Port (USART1 @ 115,200 baud).
@@ -170,6 +176,23 @@ int main(void)
                    s_active_config->num_classes);
         }
 
+        /* Check Serial Command for Remote Voice Enrollment / Calibration (Non-Blocking) */
+        uint8_t rx_cmd = 0;
+        if (HAL_UART_Receive(&hcom_uart[COM1], &rx_cmd, 1, 0) == HAL_OK) {
+            if (rx_cmd == 'C' || rx_cmd == 'c') {
+                s_capture_mode = 1;
+                s_speech_active_count = 0;
+                s_speech_peak_rms = 0;
+                printf("\r\n>>> [CAPTURE_ARMED] Waiting for speech utterance (speak keyword now)... <<<\r\n");
+            } else if (rx_cmd == 'S' || rx_cmd == 's') {
+                /* Immediate Silence Frame Capture */
+                uint8_t spec[KWS_NUM_MEL_BINS][KWS_NUM_FRAMES];
+                const int16_t *recent_audio = &s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - KWS_TOTAL_WINDOW_SAMPLES];
+                kws_mfcc_extract_spectrogram(recent_audio, KWS_TOTAL_WINDOW_SAMPLES, spec);
+                Transmit_Spectrogram_Frame(spec, 50);
+            }
+        }
+
         /* Check DMA Ping-Pong Completion */
         if (g_dma_half_cplt) {
             g_dma_half_cplt = 0;
@@ -204,6 +227,25 @@ int main(void)
         /* Compute AC-RMS (standard deviation) of the newest 512-sample chunk */
         uint32_t current_rms = Compute_RMS(new_samples, DMA_HALF_BUFFER_SAMPLES);
         int is_silent = (current_rms < silence_rms_threshold);
+
+        /* Check Spectrogram Capture Trigger for Calibration */
+        if (s_capture_mode == 1) {
+            if (current_rms > 200) {
+                s_speech_active_count++;
+                if (current_rms > s_speech_peak_rms) {
+                    s_speech_peak_rms = current_rms;
+                }
+            } else if (s_speech_active_count >= 3) {
+                /* Utterance finished (speech active for at least 3 chunks = 96 ms, now decayed) */
+                uint8_t spec[KWS_NUM_MEL_BINS][KWS_NUM_FRAMES];
+                const int16_t *recent_audio = &s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - KWS_TOTAL_WINDOW_SAMPLES];
+                kws_mfcc_extract_spectrogram(recent_audio, KWS_TOTAL_WINDOW_SAMPLES, spec);
+                Transmit_Spectrogram_Frame(spec, s_speech_peak_rms);
+                s_capture_mode = 0;
+                s_speech_active_count = 0;
+                s_speech_peak_rms = 0;
+            }
+        }
 
         /* Only run inference every 3 chunks (~96 ms hop) to conserve CPU cycles */
         if (frame_counter % 3 != 0) {
@@ -439,4 +481,26 @@ void BSP_PB_Callback(Button_TypeDef Button)
     if (Button == BUTTON_USER) {
         g_button_pressed = 1;
     }
+}
+
+/**
+  * @brief Transmit 512-byte raw Mel-spectrogram packet over USART1 with framing & checksum.
+  */
+static void Transmit_Spectrogram_Frame(const uint8_t spec[KWS_NUM_MEL_BINS][KWS_NUM_FRAMES], uint32_t peak_rms)
+{
+    uint8_t header[6] = { 0xAA, 0x55, 0x43, 0x41, 0x00, 0x02 }; /* Magic (0xAA554341) + Len 512 (0x0200 LE) */
+    uint8_t footer[2] = { 0x55, 0xAA };
+    uint8_t checksum = 0;
+    
+    const uint8_t *payload = (const uint8_t *)spec;
+    for (int i = 0; i < 512; i++) {
+        checksum ^= payload[i];
+    }
+    
+    HAL_UART_Transmit(&hcom_uart[COM1], header, sizeof(header), 1000);
+    HAL_UART_Transmit(&hcom_uart[COM1], (uint8_t *)payload, 512, 2000);
+    HAL_UART_Transmit(&hcom_uart[COM1], &checksum, 1, 500);
+    HAL_UART_Transmit(&hcom_uart[COM1], footer, sizeof(footer), 500);
+    
+    printf("\r\n>>> [CAPTURE_COMPLETE] 512-byte Mel Spectrogram dumped successfully (Peak RMS: %lu). <<<\r\n", (unsigned long)peak_rms);
 }
