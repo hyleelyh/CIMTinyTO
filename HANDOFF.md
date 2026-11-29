@@ -1,6 +1,6 @@
 # Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Personal Voice Enrollment & Streaming Protocol Flashed
 
-- **Date:** 2026-11-28 21:55
+- **Date:** 2026-11-29 00:23
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
