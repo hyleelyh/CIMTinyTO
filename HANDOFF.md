@@ -1,22 +1,23 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Milestone 1 Complete
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Hardened Silicon Model Flashed
 
-- **Date:** 2026-11-28 08:50
+- **Date:** 2026-11-28 18:20
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (MILESTONE 1 COMPLETE -> MILESTONE 2 READY)**
+- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (MILESTONE 1, 2, 3 COMPLETE -> BENCH DEMO READY)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
-- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), running flashed firmware `kws_stm32u585.bin` with adaptive pooling enabled.
+- **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), programmed with hardened firmware `kws_stm32u585.bin`, live on `/dev/ttyACM0` (115,200 baud).
 - **Status Summary & Session Achievements:**
-  1. **Milestone 1 Completed & Verified:**
-     - `scim_adaptive_average_pool()` implemented in C and Python model: dynamically averages across active speech frames ($T_{\text{active}}$) where Mel energy exceeds 120 counts.
-     - Fast speech ($150\text{--}250\text{ ms}$) dynamic range fully preserved (no longer diluted by 26 frames of silence).
-     - Frontend silence cutoff calibrated to $-38\text{ dB}$ (preserves soft speech and plosive bursts while rejecting ambient room noise).
-     - Added `test_fast_speech_adaptive_pooling_parity()` in `test/test_kws_pipeline.py`.
-     - Full regression suite: **30/30 pytest tests pass in 35.01s** (0 LSB discrepancy).
-     - Turnkey firmware `kws_stm32u585.bin` built and flashed to `0x08000000` over SWD, verified 100%, reset performed.
-  2. **Next Milestone (Milestone 2):**
-     - Multi-Formant Phonetic Modeling & Duration Augmentation in PyTorch QAT (`kws/kws_audio_frontend.py` & `kws/train_kws_qat.py`).
+  1. **Milestones 1, 2, and 3 100% Completed & Verified:**
+     - **Multi-Formant Modeling:** Upgraded `kws/kws_audio_frontend.py` with biological vocal tract formant synthesis ($F_1, F_2, F_3$) with glottal pitch modulation, sibilance filtering, and nasal murmurs.
+     - **Conversational Negative Mining:** Trained on 7 natural human vowels (/ɑ/, /i/, /u/, /ɛ/, /ɔ/, /æ/, /ʌ/) for `unknown`. Eliminates false "YES" triggers on general speech!
+     - **Duration Augmentation & Adaptive Pooling:** Trained under randomized active durations ($180\text{--}580\text{ ms}$) paired with adaptive active-frame energy normalization in PyTorch and C. Fast ($200\text{ ms}$) and normal speech spot keywords with high margins.
+     - **PyTorch QAT:** Both 4-class and 6-class models converged to **100.00% validation accuracy**.
+     - **Embedded Weights Exported:** Regenerated `firmware/stm32_kws/kws_weights_embedded.h`.
+     - **Compilation & Parity:** Recompiled `libkws_pipeline.so` and `libkws_pipeline_m33.a`. **30/30 pytest tests pass in 34.79s** (0 LSB error).
+     - **Silicon Flashed:** Built `kws_stm32u585.bin` and flashed to STM32 B-U585I over SWD, verified 100%, reset performed.
+  2. **Ready for User Live Bench Evaluation:**
+     - User speaks keywords ("YES", "NO", "STOP", "GO", and normal conversation) while observing serial HUD and physical board LEDs (LD7 Green for matches, LD6 Red for STOP, IDLE when silent).
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.

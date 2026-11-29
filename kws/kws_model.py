@@ -171,9 +171,20 @@ class KWS_SCIM_16(nn.Module):
         # Tile 1: Pointwise Conv2
         h = self.conv2(h)  # (B, 16, 32)
 
-        # Host DSP: Global Temporal Average Pooling (GAP) across 32 time frames
-        # Result shape: (B, 16)
-        gap_vec = torch.mean(h, dim=-1)
+        # Host DSP: Adaptive Active-Frame Average Pooling
+        # Energy-normalized across active speech frames to preserve dynamic range on fast speech.
+        # Hardware Parity: Matches scim_adaptive_average_pool() in scim_coprocessor.c
+        col_energy = torch.sum(x, dim=1)  # (B, 32)
+        active_mask = (col_energy > 120.0).float()  # (B, 32)
+        num_active = torch.sum(active_mask, dim=-1, keepdim=True)  # (B, 1)
+
+        # Fallback for pure silence: if no frame exceeds threshold, pool across all frames
+        fallback = (num_active == 0.0).float()
+        active_mask = active_mask * (1.0 - fallback) + fallback * torch.ones_like(active_mask)
+        num_active = torch.sum(active_mask, dim=-1, keepdim=True)
+
+        masked_h = h * active_mask.unsqueeze(1)  # (B, 16, 32)
+        gap_vec = torch.sum(masked_h, dim=-1) / num_active  # (B, 16)
         gap_uint8 = quantize_activation(gap_vec)  # (B, 16)
 
         # Tile 2: Classifier Head

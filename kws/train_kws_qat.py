@@ -24,11 +24,13 @@ from kws.export_kws_weights import export_kws_model_to_json
 
 def create_synthetic_kws_dataset(
     class_names: List[str],
-    samples_per_class: int = 60,
+    samples_per_class: int = 120,
     seed: int = 42,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
-    Generate synthetic audio dataset and extract uint8 Mel-spectrograms.
+    Generate synthetic audio dataset with multi-formant phonetic modeling,
+    duration augmentation (180 ms to 580 ms), conversational vowel negative mining,
+    and extract uint8 Mel-spectrograms.
     Returns:
         (spectrograms_tensor, labels_tensor) where spec shape is (N, 16, 32).
     """
@@ -38,23 +40,35 @@ def create_synthetic_kws_dataset(
 
     for class_idx, kw in enumerate(class_names):
         for i in range(samples_per_class):
-            # Base audio
-            audio = generate_synthetic_audio(kw)
+            if kw == 'silence':
+                audio = generate_synthetic_audio('silence', rng=rng)
+            else:
+                # Duration Augmentation: 180 ms to 580 ms
+                dur = rng.uniform(0.18, 0.58)
+                # Temporal Onset Jitter: 20 ms to max onset
+                max_onset = max(0.02, 0.60 - dur)
+                onset = rng.uniform(0.02, max_onset)
+                # Formant Frequency Perturbation: +/- 6%
+                fj = rng.uniform(0.94, 1.06)
+                # Negative mining vowel variant
+                uv = i if kw == 'unknown' else None
 
-            # Acoustic data augmentations (temporal jitter, noise injection, volume variation)
-            jitter = rng.randint(-1600, 1600)  # +/- 100 ms jitter
-            if jitter > 0:
-                audio = np.pad(audio, (jitter, 0))[:len(audio)]
-            elif jitter < 0:
-                audio = np.pad(audio, (0, -jitter))[-jitter:]
+                audio = generate_synthetic_audio(
+                    kw,
+                    rng=rng,
+                    active_duration=dur,
+                    onset=onset,
+                    unknown_variant=uv,
+                    formant_jitter=fj,
+                )
 
-            # Additive acoustic noise
-            noise_amp = rng.uniform(0.002, 0.02)
-            audio = audio + rng.normal(0.0, noise_amp, size=len(audio))
+                # Amplitude scaling: 0.6 to 1.2
+                scale = rng.uniform(0.6, 1.2)
+                audio = audio * scale
 
-            # Amplitude scaling
-            scale = rng.uniform(0.6, 1.2)
-            audio = audio * scale
+                # Additional acoustic ambient noise
+                noise_amp = rng.uniform(0.002, 0.015)
+                audio = audio + rng.normal(0.0, noise_amp, size=len(audio))
 
             # Extract 16-channel Mel filterbank & quantize to uint8 [0, 255]
             spec_float = extract_mel_filterbank(audio)
@@ -92,8 +106,8 @@ def train_kws_qat(
     print(f"==================================================================")
 
     # 1. Generate Training & Validation Data
-    x_train, y_train = create_synthetic_kws_dataset(class_names, samples_per_class=80, seed=101)
-    x_val, y_val = create_synthetic_kws_dataset(class_names, samples_per_class=20, seed=202)
+    x_train, y_train = create_synthetic_kws_dataset(class_names, samples_per_class=120, seed=101)
+    x_val, y_val = create_synthetic_kws_dataset(class_names, samples_per_class=30, seed=202)
     print(f"Training samples: {len(x_train)}, Validation samples: {len(x_val)}")
 
     # 2. Instantiate Model & Optimizer

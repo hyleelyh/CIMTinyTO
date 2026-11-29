@@ -189,58 +189,195 @@ def _deterministic_hash(s: str) -> int:
     return h
 
 
+def _bandpass_noise(
+    rng: np.random.RandomState,
+    n_samples: int,
+    f_low: float,
+    f_high: float,
+    sr: int = 16000,
+) -> np.ndarray:
+    """Generate band-limited noise via spectral masking with smooth cosine rolloff."""
+    noise = rng.normal(0.0, 1.0, n_samples)
+    freqs = np.fft.rfftfreq(n_samples, d=1.0 / sr)
+    spec = np.fft.rfft(noise)
+    mask = np.zeros_like(freqs)
+    in_band = (freqs >= f_low) & (freqs <= f_high)
+    mask[in_band] = 1.0
+    spec = spec * mask
+    filtered = np.fft.irfft(spec, n=n_samples)
+    peak = np.max(np.abs(filtered)) + 1e-9
+    return (filtered / peak).astype(np.float32)
+
+
+def _envelope(n_samples: int, attack: float = 0.15, decay: float = 0.20) -> np.ndarray:
+    """Smooth raised-cosine attack and decay envelope to prevent spectral splatter."""
+    env = np.ones(n_samples, dtype=np.float32)
+    n_att = int(n_samples * attack)
+    if n_att > 0:
+        env[:n_att] = 0.5 * (1.0 - np.cos(np.pi * np.arange(n_att) / n_att))
+    n_dec = int(n_samples * decay)
+    if n_dec > 0:
+        env[-n_dec:] = 0.5 * (1.0 + np.cos(np.pi * np.arange(n_dec) / n_dec))
+    return env
+
+
+def _formant_track(
+    f_start: float,
+    f_end: float,
+    n_samples: int,
+    sr: int = 16000,
+    f0: float = 130.0,
+) -> np.ndarray:
+    """Synthesize glottally-modulated resonant formant chirp."""
+    t = np.arange(n_samples, dtype=np.float32) / sr
+    dur = max(float(n_samples) / sr, 1e-4)
+    f_t = f_start + (f_end - f_start) * (t / dur)
+    phase = 2.0 * np.pi * np.cumsum(f_t) / sr
+    tone = np.sin(phase)
+    # Glottal pitch harmonics modulation (fundamental + 2nd harmonic)
+    pitch_mod = 1.0 + 0.25 * np.cos(2.0 * np.pi * f0 * t) + 0.10 * np.cos(4.0 * np.pi * f0 * t)
+    return (tone * pitch_mod).astype(np.float32)
+
+
 def generate_synthetic_audio(
     keyword: str,
     duration_s: float = 1.0,
     sample_rate: int = 16000,
+    rng: np.random.RandomState = None,
+    active_duration: float = None,
+    onset: float = None,
+    unknown_variant: int = None,
+    formant_jitter: float = 1.0,
 ) -> np.ndarray:
     """
-    Generate synthetic acoustic utterances for unit testing and bring-up verification.
+    Generate realistic multi-formant acoustic utterances for unit testing and bring-up verification.
+
     Keywords:
     - 'silence': White noise floor (-50 dB).
-    - 'yes': Rising chirp 500 Hz -> 2200 Hz with vowel formant modulation.
-    - 'no': Falling chirp 1800 Hz -> 400 Hz with nasal resonance.
-    - 'stop': Sharp burst (1200 Hz) followed by broadband unvoiced fricative.
-    - 'go': Low pitch onset (300 Hz) into sustained resonant vowel (900 Hz).
-    - 'unknown': Dual steady-state harmonic tones (600 Hz + 1400 Hz) distinct from targets.
+    - 'yes': Palatal glide /j/ (F1: 300->550, F2: 2200->1800) into /ɛ/ followed by alveolar fricative /s/ (3200-4000 Hz).
+    - 'no': Low nasal murmur /n/ (240 Hz) transitioning into falling diphthong /oʊ/ (F1: 380->480, F2: 1250->800).
+    - 'stop': Sibilant /s/ (3200-4000 Hz) -> silent closure gap -> alveolar burst /t/ -> back vowel /ɑ/ (F1: 750, F2: 1100).
+    - 'go': Voiced velar plosive /g/ (130 Hz + 1450 Hz burst) into diphthong /oʊ/ (F1: 480, F2: 950->780).
+    - 'unknown': Conversational human vowel negative mining (/ɑ/, /i/, /u/, /ɛ/, /ɔ/, /æ/, /ʌ/).
     """
-    t = np.linspace(0.0, duration_s, int(sample_rate * duration_s), endpoint=False)
-    rng = np.random.RandomState(_deterministic_hash(keyword))
+    if rng is None:
+        rng = np.random.RandomState(_deterministic_hash(keyword))
+
+    total_samples = int(duration_s * sample_rate)
+    audio = np.zeros(total_samples, dtype=np.float32)
 
     if keyword == 'silence':
-        audio = rng.normal(0.0, 0.005, size=len(t))
-    elif keyword == 'yes':
-        # Rising chirp (500 -> 2200 Hz) enveloped in center
-        envelope = np.exp(-((t - 0.45) ** 2) / (2.0 * (0.15**2)))
-        f_t = 500.0 + 1700.0 * (t / duration_s)
-        phase = 2.0 * np.pi * np.cumsum(f_t) / sample_rate
-        audio = 0.5 * np.sin(phase) * envelope + rng.normal(0.0, 0.01, size=len(t))
-    elif keyword == 'no':
-        # Falling chirp (1800 -> 400 Hz)
-        envelope = np.exp(-((t - 0.40) ** 2) / (2.0 * (0.18**2)))
-        f_t = 1800.0 - 1400.0 * (t / duration_s)
-        phase = 2.0 * np.pi * np.cumsum(f_t) / sample_rate
-        audio = 0.5 * np.sin(phase) * envelope + rng.normal(0.0, 0.01, size=len(t))
-    elif keyword == 'stop':
-        # Plosive stop: burst at t=0.2s then 1200 Hz ring
-        envelope = np.exp(-((t - 0.25) ** 2) / (2.0 * (0.08**2)))
-        audio = 0.6 * np.sin(2.0 * np.pi * 1200.0 * t) * envelope
-        # Fricative burst
-        fricative = rng.normal(0.0, 0.2, size=len(t)) * np.exp(-((t - 0.5) ** 2) / (2.0 * (0.12**2)))
-        audio = audio + fricative
-    elif keyword == 'go':
-        # Low frequency voiced vowel
-        envelope = np.exp(-((t - 0.45) ** 2) / (2.0 * (0.22**2)))
-        audio = 0.4 * np.sin(2.0 * np.pi * 320.0 * t) * envelope + 0.3 * np.sin(2.0 * np.pi * 880.0 * t) * envelope
-        audio = audio + rng.normal(0.0, 0.01, size=len(t))
-    else:
-        # Unknown: Dual steady harmonic tones (600 Hz + 1400 Hz)
-        envelope = np.exp(-((t - 0.5) ** 2) / (2.0 * (0.2**2)))
-        audio = 0.35 * np.sin(2.0 * np.pi * 600.0 * t) * envelope + 0.35 * np.sin(2.0 * np.pi * 1400.0 * t) * envelope
-        audio = audio + rng.normal(0.0, 0.01, size=len(t))
+        return (rng.normal(0.0, 0.005, size=total_samples)).astype(np.float32)
 
-    # Normalize peak to 0.8 for active speech, preserve low noise for silence
-    peak = np.max(np.abs(audio))
-    if keyword != 'silence' and peak > 0:
-        audio = 0.8 * (audio / peak)
+    # Active duration & temporal onset
+    if active_duration is None:
+        dur_s = 0.40
+    else:
+        dur_s = active_duration
+    n_act = int(dur_s * sample_rate)
+    n_act = min(n_act, total_samples)
+
+    if onset is None:
+        start_idx = int(0.12 * sample_rate)  # 120 ms onset
+    else:
+        start_idx = int(onset * sample_rate)
+    start_idx = max(0, min(start_idx, total_samples - n_act))
+
+    act_audio = np.zeros(n_act, dtype=np.float32)
+    f0 = rng.uniform(115.0, 140.0)
+    fj = formant_jitter
+
+    if keyword == 'yes':
+        # /j/ (F1=300->550, F2=2200->1800) + /ɛ/ (F1=550, F2=1800) -> /s/ (3200-4000)
+        n_vowel = int(n_act * 0.65)
+        n_fric = n_act - int(n_act * 0.50)
+        
+        env_v = _envelope(n_vowel, attack=0.15, decay=0.25)
+        f1 = _formant_track(300.0 * fj, 550.0 * fj, n_vowel, sample_rate, f0)
+        f2 = _formant_track(2200.0 * fj, 1800.0 * fj, n_vowel, sample_rate, f0)
+        vowel = (0.5 * f1 + 0.5 * f2) * env_v
+        act_audio[:n_vowel] += vowel
+
+        fric = _bandpass_noise(rng, n_fric, 3200.0, 4000.0, sample_rate)
+        env_f = _envelope(n_fric, attack=0.2, decay=0.2)
+        act_audio[n_act - n_fric:] += 0.70 * fric * env_f
+
+    elif keyword == 'no':
+        # /n/ (240 Hz nasal) -> /oʊ/ (F1: 380->480, F2: 1250->800)
+        n_nasal = int(n_act * 0.35)
+        f_nasal = _formant_track(240.0 * fj, 260.0 * fj, n_nasal, sample_rate, f0) * _envelope(n_nasal, 0.15, 0.2)
+        act_audio[:n_nasal] += 0.50 * f_nasal
+
+        n_vowel = n_act - int(n_act * 0.28)
+        env_v = _envelope(n_vowel, attack=0.2, decay=0.2)
+        f1 = _formant_track(380.0 * fj, 480.0 * fj, n_vowel, sample_rate, f0)
+        f2 = _formant_track(1250.0 * fj, 800.0 * fj, n_vowel, sample_rate, f0)
+        act_audio[n_act - n_vowel:] += (0.55 * f1 + 0.45 * f2) * env_v
+
+    elif keyword == 'stop':
+        # /s/ (3200-4000) -> silent gap -> burst /t/ -> /ɑ/ (F1: 750, F2: 1100) -> /p/
+        n_s = int(n_act * 0.28)
+        fric_s = _bandpass_noise(rng, n_s, 3200.0, 4000.0, sample_rate) * _envelope(n_s, 0.2, 0.2)
+        act_audio[:n_s] += 0.60 * fric_s
+
+        # Plosive closure gap (0.28 to 0.40) is left silent
+
+        # /t/ burst at 0.40
+        t_burst_start = int(n_act * 0.40)
+        n_burst = int(n_act * 0.06)
+        burst = _bandpass_noise(rng, n_burst, 2000.0, 3600.0, sample_rate) * _envelope(n_burst, 0.1, 0.4)
+        act_audio[t_burst_start : t_burst_start + n_burst] += 0.65 * burst
+
+        # /ɑ/ vowel from 0.44 to 0.90
+        t_vowel_start = int(n_act * 0.44)
+        n_vowel = int(n_act * 0.46)
+        env_v = _envelope(n_vowel, attack=0.1, decay=0.2)
+        f1 = _formant_track(750.0 * fj, 720.0 * fj, n_vowel, sample_rate, f0)
+        f2 = _formant_track(1100.0 * fj, 1150.0 * fj, n_vowel, sample_rate, f0)
+        act_audio[t_vowel_start : t_vowel_start + n_vowel] += (0.60 * f1 + 0.40 * f2) * env_v
+
+    elif keyword == 'go':
+        # /g/ burst (130 Hz + 1450 Hz) -> /oʊ/ (F1: 480, F2: 950->780)
+        n_g = int(n_act * 0.20)
+        voice_bar = np.sin(2.0 * np.pi * 130.0 * np.arange(n_g) / sample_rate)
+        burst_g = _bandpass_noise(rng, n_g, 1300.0, 1700.0, sample_rate)
+        act_audio[:n_g] += (0.45 * voice_bar + 0.55 * burst_g) * _envelope(n_g, 0.1, 0.3)
+
+        n_vowel = n_act - int(n_act * 0.16)
+        env_v = _envelope(n_vowel, attack=0.15, decay=0.2)
+        f1 = _formant_track(480.0 * fj, 440.0 * fj, n_vowel, sample_rate, f0)
+        f2 = _formant_track(950.0 * fj, 780.0 * fj, n_vowel, sample_rate, f0)
+        act_audio[n_act - n_vowel:] += (0.55 * f1 + 0.45 * f2) * env_v
+
+    else:
+        # Unknown: Conversational vowels (negative mining)
+        vowel_configs = [
+            (750.0, 1150.0), # AA (/ɑ/ father)
+            (280.0, 2300.0), # IY (/i/ see)
+            (320.0, 850.0),  # UW (/u/ boot)
+            (550.0, 1750.0), # EH (/ɛ/ bed)
+            (580.0, 850.0),  # AO (/ɔ/ dog)
+            (660.0, 1700.0), # AE (/æ/ cat)
+            (720.0, 1200.0), # AH (/ʌ/ cup)
+        ]
+        if unknown_variant is None:
+            v_idx = 0 if rng is None else rng.randint(0, len(vowel_configs))
+        else:
+            v_idx = unknown_variant % len(vowel_configs)
+        
+        f1_val, f2_val = vowel_configs[v_idx]
+        env_v = _envelope(n_act, attack=0.2, decay=0.25)
+        f1 = _formant_track(f1_val * fj, f1_val * fj, n_act, sample_rate, f0)
+        f2 = _formant_track(f2_val * fj, f2_val * fj, n_act, sample_rate, f0)
+        act_audio += (0.50 * f1 + 0.50 * f2) * env_v
+
+    # Peak normalize active audio to 0.8
+    peak = np.max(np.abs(act_audio))
+    if peak > 0:
+        act_audio = 0.8 * (act_audio / peak)
+
+    audio[start_idx : start_idx + n_act] = act_audio
+    noise = rng.normal(0.0, 0.008, size=total_samples).astype(np.float32)
+    audio += noise
+
     return audio.astype(np.float32)
