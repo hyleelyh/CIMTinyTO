@@ -1,20 +1,21 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Step 1 Sensitivity Tuning Flashed
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Diagnostic Analysis & Real Speech Enrollment Plan Authored
 
-- **Date:** 2026-11-28 19:50
+- **Date:** 2026-11-28 21:15
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (STEP 1 SENSITIVITY TUNING FLASHED -> BENCH EVAL)**
+- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (PLANNING ARTIFACT AUTHORED -> AWAITING APPROVAL)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
 - **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), programmed with firmware `kws_stm32u585.bin`, live on `/dev/ttyACM0` (115,200 baud).
 - **Status Summary & Session Achievements:**
-  1. **Step 1 Tuning Implemented & Flashed:**
-     - **Silence RMS Threshold Lowered to 160:** Prevents unvoiced speech and plosive closure gaps (`/s/` and `/t/` in "STOP") from being prematurely gated as IDLE.
-     - **Match Margin Threshold Calibrated:** Rule updated to `pred_class >= 2 && score > 12 && score > unknown_score + 4`. Allows "No" (scores 15–25) and "Go" (scores 30–50) to cleanly trigger `[MATCH]` and turn on the Green LED.
-     - **MFCC Dynamic Gate Loosened:** Set to $-4.0\text{ dB}$ ($-40\text{ dB}$) in C and Python for extra soft-speech sensitivity.
-     - **Firmware Flashed:** Programmed to STM32 B-U585I over SWD, verified 100%, reset performed.
-  2. **Ready for User Live Bench Evaluation:**
-     - Run `.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py` to test keywords.
+  1. **Diagnostic Breakthrough on Live Hardware Logs:**
+     - Identified why "STOP" was never matching (`stop` logit $-100$ to $-125$ due to negative weights in synthetic model).
+     - Identified why "GO" and "NO" cross-contaminate (identical back vowel `/oʊ/` decay matching `go` positive weights).
+     - Evaluated model on real Google Speech Commands v2 files, proving the sim-to-real gap (stop: 6.0% acc, go: 4.0% acc).
+     - Highlighted the 96-byte representational boundary on multi-speaker generalist models vs. personal edge enrollment (>95% accuracy).
+  2. **Pedagogical Implementation Plan Authored:**
+     - Authored `pillar6_2_real_speech_calibration_and_enrollment_plan.md` with 4 milestones.
+     - Awaiting user review and approval before beginning implementation.
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.

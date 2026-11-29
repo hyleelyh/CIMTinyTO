@@ -1,20 +1,21 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-28 19:50 (Run 105: Step 1 Complete — Silence RMS Threshold Lowered to 160 & Match Margin Calibrated to +4)
+## Last Execution Run: 2026-11-28 21:15 (Run 106: Live Hardware Acoustic Analysis & Pedagogical Implementation Plan Authored for Real Speech Grounding & User Voice Enrollment)
 
-### [Built & Verified]
-- **Silence RMS Threshold Lowered (`firmware/stm32_kws/main.c`):**
-  - Reduced `silence_rms_threshold` from 450 down to **160 counts**.
-  - Room noise on bench is 50–95 counts; 160 provides a clean 2x safety margin while preventing unvoiced fricatives (`/s/` in "STOP") and plosive closure gaps from being prematurely gated as `Mode: IDLE`.
-- **Match Margin Recalibrated (`main.c`):**
-  - Updated confidence rule to:
-    `int is_match = (pred_class >= 2 && score > 12 && score > unknown_score + 4);`
-  - Eliminates the excessive +10 margin barrier, allowing "No" (scores 15–25) and "Go" (scores 30–50) to cleanly trigger `[MATCH]` and turn on the physical Green LED (`LD7`).
-- **MFCC Dynamic Range Sensitivity (`kws_mfcc.c` & `kws_audio_frontend.py`):**
-  - Loosened log-Mel silence gate from $-3.8\text{ dB}$ to **$-4.0\text{ dB}$** ($-40\text{ dB}$), providing an extra 2 dB dynamic headroom for soft speech.
-- **Hardware Flashing:**
-  - Recompiled and programmed `kws_stm32u585.bin` to STM32 B-U585I-IOT02A over SWD at `0x08000000`, verified 100%, reset performed.
-  - All 11 tests pass in `test_kws_pipeline.py`.
+### [Diagnostic Breakthroughs on Live Hardware Logs]
+- **Root Cause Analysis of Live Telemetry (`stop: -100` to `-125`, `go: 89` tail drift, `yes` fricative bias):**
+  - **STOP Suffocation:** In synthetic QAT training, "STOP" was generated with an artificial 1200 Hz tone. In `classifier_weights`, row 4 has negative weights ($-1$) on 9/16 channels. Any natural human vocal energy (fundamental pitch + formants $F_1, F_2, F_3$) heavily depresses `stop` to massive negative values ($\le -100$). Validation on real Google Speech Commands v2 files confirmed **6.0% accuracy** on `stop` with an average logit of $-50.0$.
+  - **GO / NO Vowel Cross-Contamination:** Both words share the identical back diphthong `/oʊ/`. As volume decays (RMS $1480 \to 183$), low-frequency vocal energy matches positive weights in `go`, causing false positive drift up to $+89$. Validation on real human audio confirmed 27/50 "GO" samples misclassified as "NO".
+  - **96-Byte Silicon Boundary & Accent Variance:** A 96-byte (768-bit) 1-bit standard-cell macro cannot represent the acoustic variance of thousands of random multi-speaker accents without capacity saturation (~55% multi-speaker cap). However, for a single user's vocal tract resonances and bench microphone acoustics, 96 bytes provides ample representational capacity to achieve $> 95\%$ accuracy.
+
+### [Implementation Plan Authored & Paused for Approval]
+- Authored interactive artifact: `pillar6_2_real_speech_calibration_and_enrollment_plan.md` (`RequestFeedback: true`).
+- 4-Milestone Roadmap:
+  - **Milestone 1:** Google Speech Commands v2 Base Model Retraining.
+  - **Milestone 2:** STM32 Zero-Copy Spectrogram Streaming Protocol (Command `'C'`).
+  - **Milestone 3:** Interactive User Voice Enrollment & Personal Calibration Engine (`scripts/enroll_user_voice.py`).
+  - **Milestone 4:** Turnkey Build, SWD Flashing & Live Bench Characterization.
+- **RTL Immutability:** Standard-cell core in `src/` remains 100% frozen.
 
 ### [Current Pipeline State]
 - **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
@@ -23,14 +24,11 @@
 - **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
 - **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up & Hardening):**
-  - **Milestone 1 (Adaptive Active-Frame Pooling & Frontend Threshold):** ✅ **100% COMPLETE & VERIFIED.**
-  - **Milestone 2 (Multi-Formant Modeling & Duration Augmentation in QAT):** ✅ **100% COMPLETE & VERIFIED.**
-  - **Milestone 3 (Embedded C Header Export & Parity Verification):** ✅ **100% COMPLETE & VERIFIED.**
-  - **Hardware Fix 1 & Sensitivity Tuning (Step 1 Complete):** ✅ **FLASHED & READY FOR LIVE TESTING.**
+  - **Acoustic Plan:** Authored & awaiting user approval.
 
 ### [Next Steps]
-1. User tests speaking keywords with live serial monitor (`.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py`).
-2. Proceed to User Voice Enrollment or Speech Commands real speech fine-tuning to account for accent / non-native English phonetic characteristics.
+1. User reviews implementation plan artifact and provides approval / feedback.
+2. Proceed to Milestone 1 upon approval.
 
 ## Previous Execution Run: 2026-11-28 19:35 (Run 104: Fix 1 Complete — Zero-Latency Buffer Alignment, Margin-Based Match Threshold, and Real-Time Logit Telemetry)
 
