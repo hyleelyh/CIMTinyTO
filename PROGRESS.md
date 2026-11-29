@@ -1,6 +1,43 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-28 18:15 (Run 103: Milestones 2 & 3 Complete — Multi-Formant Phonetic Modeling, Conversational Negative Mining, Duration Augmentation, QAT Retraining, Embedded C Header Export, Firmware Flashed & Bench Verified)
+## Last Execution Run: 2026-11-28 19:35 (Run 104: Fix 1 Complete — Zero-Latency Buffer Alignment, Margin-Based Match Threshold, and Real-Time Logit Telemetry)
+
+### [Built & Verified]
+- **Zero-Latency Sliding Window Alignment (`firmware/stm32_kws/main.c` & `kws_mfcc.h`):**
+  - **Identified & Eliminated 350 ms Blind-Spot Lag:** In `main.c`, audio was appended at the end of a 16,000-sample buffer, but `kws_mfcc_extract_spectrogram` previously read from offset 0 (samples 0–10,400), creating a 5,600-sample (350 ms) dead zone where newly spoken speech was completely unread.
+  - Defined `KWS_TOTAL_WINDOW_SAMPLES = 10,400` in `kws_mfcc.h`.
+  - Updated `main.c` to pass `recent_audio = &s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - KWS_TOTAL_WINDOW_SAMPLES]`, aligning frame 31 with the newest incoming microphone sample (0 ms latency).
+- **Match Margin Threshold Calibration (`main.c`):**
+  - Eliminated the arbitrary hardcoded `score > 50` threshold which was artificially suppressing `no` (score ~40), `stop` (score ~25), and `go` (score ~35) matches.
+  - Replaced with robust multiclass confidence margin:
+    `int is_match = (pred_class >= 2 && score > 20 && score > unknown_score + 10);`
+- **Transparent HUD Logit Telemetry (`main.c`):**
+  - Updated real-time serial output to print the complete logit vector `[sil:X, unk:Y, yes:Z, no:W, stop:U, go:V]` on every voice event for instant diagnostic visibility on the bench.
+- **Hardware Flashing & Verification:**
+  - Built turnkey binary `kws_stm32u585.bin` (Text: 41,528 bytes / 2.0% Flash).
+  - Flashed to STM32 B-U585I-IOT02A over SWD at `0x08000000`, verified 100%, reset performed.
+  - 11/11 tests pass in `test_kws_pipeline.py`.
+
+### [Architecture Decisions & Silicon Realities]
+- **Circular Buffer Framing Invariance:** In real-time DSP pipelines where a fixed-length window (650 ms / 10,400 samples) processes a sliding history (1.0 s / 16,000 samples), extracting the most recent samples ($t_{\text{end}} = 0\text{ ms}$) rather than oldest samples ($t_{\text{end}} = -350\text{ ms}$) guarantees that the latest acoustic energy is immediately presented to the input registers of the SCIM macro without pipeline lag.
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Tiny Tapeout SKY 26d Submission:** ✅ **MERGED & VERIFIED** (PR #86 green, Commit `85b17b98`, provisional Mux 76*).
+- **Pillar 6.0 (Baseline Emulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up & Hardening):**
+  - **Milestone 1 (Adaptive Active-Frame Pooling & Frontend Threshold):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Milestone 2 (Multi-Formant Modeling & Duration Augmentation in QAT):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Milestone 3 (Embedded C Header Export & Parity Verification):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Hardware Fix 1 (Zero-Latency Buffer Alignment & Logit Telemetry):** ✅ **FLASHED & READY FOR LIVE TESTING.**
+
+### [Next Steps]
+1. User tests speaking "YES", "NO", "STOP", "GO" with live serial monitor (`.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py`) to observe the real-time logit vectors.
+2. Review live logit distributions and proceed to Step 2/3 (harmonic glottal rolloff + Google Speech Commands v2 dataset training) if further real-world acoustic robustness is needed.
+
+## Previous Execution Run: 2026-11-28 18:15 (Run 103: Milestones 2 & 3 Complete — Multi-Formant Phonetic Modeling, Conversational Negative Mining, Duration Augmentation, QAT Retraining, Embedded C Header Export, Firmware Flashed & Bench Verified)
 
 ### [Built & Verified]
 - **Milestone 2 & 3 Completed (Multi-Formant Acoustic Modeling & QAT Retraining):**

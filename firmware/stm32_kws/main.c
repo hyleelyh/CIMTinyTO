@@ -230,17 +230,21 @@ int main(void)
             }
             printf(" | Mode: IDLE (P_dyn = 0 W)\r\n");
         } else {
-            /* Voice Active: Run SCIM Neural Network Inference */
+            /* Voice Active: Run SCIM Neural Network Inference on most recent 10,400 samples (zero latency) */
             uint32_t t_start = DWT->CYCCNT;
-            int pred_class = kws_pipeline_run(s_active_config, s_audio_sliding_window, logits);
+            const int16_t *recent_audio = &s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - KWS_TOTAL_WINDOW_SAMPLES];
+            int pred_class = kws_pipeline_run(s_active_config, recent_audio, logits);
             uint32_t cycles = DWT->CYCCNT - t_start;
             uint32_t latency_us = cycles / 160; /* 160 MHz */
 
             const char *class_name = kws_pipeline_get_class_name(s_active_config, pred_class);
             int32_t score = logits[pred_class];
+            int32_t unknown_score = (s_active_config->num_classes > 1) ? logits[1] : 0;
 
-            /* Confident Keyword Detected */
-            if (pred_class >= 2 && score > 50) {
+            /* Confident Keyword Detected: Class >= 2 with positive margin over 'unknown' */
+            int is_match = (pred_class >= 2 && score > 20 && score > unknown_score + 10);
+
+            if (is_match) {
                 match_hold_hops = 8; /* Hold match indicator for ~768 ms */
                 if (strcmp(class_name, "stop") == 0) {
                     match_is_stop = 1;
@@ -251,7 +255,7 @@ int main(void)
                     BSP_LED_On(LED_GREEN);
                     BSP_LED_Off(LED_RED);
                 }
-                printf(" | [MATCH] >> %s << (Score: %ld, Latency: %ld us)\r\n", 
+                printf(" | [MATCH] >> %-5s << (Score: %3ld, Latency: %3ld us) | Logits: [", 
                        class_name, (long)score, (long)latency_us);
             } else {
                 /* General voice activity */
@@ -269,9 +273,15 @@ int main(void)
                     BSP_LED_Off(LED_GREEN);
                     BSP_LED_On(LED_RED);
                 }
-                printf(" | [VOICE] %s (Score: %ld, Latency: %ld us)\r\n", 
+                printf(" | [VOICE]    %-5s    (Score: %3ld, Latency: %3ld us) | Logits: [", 
                        class_name, (long)score, (long)latency_us);
             }
+
+            for (int k = 0; k < s_active_config->num_classes; k++) {
+                printf("%s:%ld%s", s_active_config->class_names[k], (long)logits[k],
+                       (k < s_active_config->num_classes - 1) ? ", " : "");
+            }
+            printf("]\r\n");
         }
     }
 }

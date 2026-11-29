@@ -28,6 +28,7 @@ extern "C" {
 #define KWS_FFT_SIZE            512
 #define KWS_NUM_MEL_BINS        16     /* Exact 1:1 match with 16x16 SCIM array */
 #define KWS_NUM_FRAMES          32     /* ~650 ms temporal window */
+#define KWS_TOTAL_WINDOW_SAMPLES ((KWS_NUM_FRAMES - 1) * KWS_FRAME_HOP + KWS_FRAME_LEN) /* 10,400 samples = 650 ms */
 
 /**
  * @brief Initialize Hann window, Mel filterbank weights, and FFT tables.
