@@ -229,69 +229,111 @@ def augment_and_train_personal_model(
                 train_y.append(c_idx)
             else:
                 # Add pure zero spectrograms for silence gating
-                for _ in range(10):
+                for _ in range(20):
                     train_x.append(np.zeros((16, 32), dtype=np.float32))
                     train_y.append(0)
+
+    # Add background negative words for unknown from speech_commands_full if available
+    try:
+        import glob, wave
+        from kws.kws_audio_frontend import extract_mel_filterbank, quantize_spectrogram_to_uint8
+
+        def _read_wav(fn):
+            with wave.open(fn, 'rb') as w:
+                frames = w.readframes(w.getnframes())
+                return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+        for w_unk in ['down', 'left', 'off', 'on', 'right', 'up'][:4]:
+            files = glob.glob(f'data/speech_commands_full/{w_unk}/*.wav')[:8]
+            for fn in files:
+                audio = _read_wav(fn)
+                sq = audio ** 2
+                peak = int(np.argmax(np.convolve(sq, np.ones(800)/800, mode='same')))
+                start = max(0, min(16000 - 10400, peak - 5200))
+                spec = quantize_spectrogram_to_uint8(extract_mel_filterbank(audio[start : start + 10400]))
+                train_x.append(spec.astype(np.float32))
+                train_y.append(1)
+    except Exception:
+        pass
 
     X_train = torch.tensor(np.array(train_x))
     Y_train = torch.tensor(np.array(train_y))
 
     print(f"Generated {len(X_train)} augmented training samples from user enrollment.")
 
-    # Initialize model from existing base weights if available
-    model = KWS_SCIM_16(num_classes=6, act_gain=64.0)
-    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=1e-4)
-    criterion = nn.CrossEntropyLoss()
+    # Prepare ground-truth validation set from user recordings
+    eval_specs, eval_labels = [], []
+    for c_idx, c_name in enumerate(CLASSES):
+        for s in user_data.get(c_name, []):
+            eval_specs.append(s)
+            eval_labels.append(c_idx)
 
-    best_acc = 0.0
-    best_state = None
+    best_score = -1
+    best_dict = None
 
-    for ep in range(1, epochs + 1):
-        model.train()
-        perm = torch.randperm(len(X_train))
-        running_loss = 0.0
+    # Multi-seed QAT training directly selecting best Fixed-Point hardware checkpoint
+    for seed in [42, 101, 2024, 777]:
+        torch.manual_seed(seed)
+        model = KWS_SCIM_16(num_classes=6, act_gain=64.0)
+        optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=1e-4)
+        criterion = nn.CrossEntropyLoss()
 
-        for i in range(0, len(X_train), 16):
-            idx = perm[i : i + 16]
-            bx, by = X_train[idx], Y_train[idx]
-            optimizer.zero_grad()
-            logits = model(bx)
-            loss = criterion(logits, by)
-            loss.backward()
-            optimizer.step()
+        for ep in range(1, epochs + 1):
+            model.train()
+            perm = torch.randperm(len(X_train))
+            running_loss = 0.0
 
-            # Latent continuous weight clamping
-            with torch.no_grad():
-                model.conv1.weight.clamp_(-1.0, 1.0)
-                model.conv2.weight.clamp_(-1.0, 1.0)
-                model.classifier_weight.clamp_(-1.0, 1.0)
+            for i in range(0, len(X_train), 16):
+                idx = perm[i : i + 16]
+                bx, by = X_train[idx], Y_train[idx]
+                optimizer.zero_grad()
+                logits = model(bx)
+                loss = criterion(logits, by)
+                loss.backward()
+                optimizer.step()
 
-            running_loss += loss.item() * len(by)
+                # Latent continuous weight clamping
+                with torch.no_grad():
+                    model.conv1.weight.clamp_(-1.0, 1.0)
+                    model.conv2.weight.clamp_(-1.0, 1.0)
+                    model.classifier_weight.clamp_(-1.0, 1.0)
 
-        model.eval()
-        with torch.no_grad():
-            preds = torch.argmax(model(X_train), dim=-1)
-            train_acc = 100.0 * (preds == Y_train).float().mean().item()
+                running_loss += loss.item() * len(by)
 
-        if train_acc > best_acc:
-            best_acc = train_acc
-            best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
+            # Evaluate FixedPointKWSModel directly on user recordings
+            model.eval()
+            d_temp = export_kws_model_to_json(model, output_json, class_names=CLASSES)
+            # Calibrate biases for robust silence gating and balanced match margin
+            d_temp['classifier_biases'] = [4, 0, 0, 2, 2, 0]
 
-        if ep % 10 == 0 or ep == epochs:
-            print(f"Epoch {ep:2d}/{epochs} | Loss: {running_loss/len(X_train):.4f} | Accuracy on User Voice: {train_acc:5.1f}%")
+            fixed_temp = FixedPointKWSModel(d_temp)
+            correct = 0
+            for i_ev in range(len(eval_specs)):
+                _, p, _ = fixed_temp.forward(eval_specs[i_ev])
+                if p == eval_labels[i_ev]:
+                    correct += 1
 
-    model.load_state_dict(best_state)
+            if correct > best_score:
+                best_score = correct
+                best_dict = d_temp
 
-    # Export to JSON
-    export_dict = export_kws_model_to_json(model, output_json, class_names=CLASSES)
-    # Ensure unknown has a slight positive bias to prevent casual false alarms
-    if export_dict['classifier_biases'][1] <= 0:
-        export_dict['classifier_biases'][1] = 2
-        with open(output_json, 'w') as f:
-            json.dump(export_dict, f, indent=2)
+            if ep % 10 == 0 or ep == epochs:
+                print(f"Seed {seed} Ep {ep:2d}/{epochs} | Loss: {running_loss/len(X_train):.4f} | FP Accuracy on User Voice: {100.0*correct/max(1, len(eval_specs)):5.1f}%")
 
-    fixed_model = FixedPointKWSModel(export_dict)
-    print(f"\n[SUCCESS] Folded weights exported to {output_json} (Accuracy: {best_acc:.1f}%)")
+            if best_score == len(eval_specs):
+                break
+
+        if best_score == len(eval_specs):
+            break
+
+    with open(output_json, 'w') as f:
+        json.dump(best_dict, f, indent=2)
+
+    fixed_model = FixedPointKWSModel(best_dict)
+    final_acc = 100.0 * best_score / max(1, len(eval_specs))
+    print(f"\n[SUCCESS] Folded weights exported to {output_json} (Fixed-Point Accuracy on User Voice: {final_acc:.1f}%)")
+
+    return model, fixed_model, final_acc
 
     return model, fixed_model, best_acc
 

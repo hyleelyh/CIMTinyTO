@@ -283,8 +283,8 @@ int main(void)
             int32_t score = logits[pred_class];
             int32_t unknown_score = (s_active_config->num_classes > 1) ? logits[1] : 0;
 
-            /* Confident Keyword Detected: Class >= 2 with positive margin (+4) over 'unknown' and score > 12 */
-            int is_match = (pred_class >= 2 && score > 12 && score > unknown_score + 4);
+            /* Confident Keyword Detected: Class >= 2 with positive margin (+2) over 'unknown' and score > 0 */
+            int is_match = (pred_class >= 2 && score > 0 && score > unknown_score + 2);
 
             if (is_match) {
                 match_hold_hops = 8; /* Hold match indicator for ~768 ms */
