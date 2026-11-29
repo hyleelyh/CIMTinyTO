@@ -140,8 +140,8 @@ int main(void)
     printf("[READY] Real-Time Acoustic Inference Running! Speak into board mics.\r\n");
     printf("[INFO] Press USER Button (B3) to toggle 4-Class <-> 6-Class model.\r\n\r\n");
 
-    /* Baseline noise threshold in RMS counts (Full scale is 32768) */
-    uint32_t silence_rms_threshold = 450; 
+    /* Baseline noise threshold in RMS counts (Room noise floor is ~50-95, 160 captures soft & unvoiced speech) */
+    uint32_t silence_rms_threshold = 160; 
     uint32_t frame_counter = 0;
     int32_t logits[SCIM_COLS];
     int match_hold_hops = 0;
@@ -241,8 +241,8 @@ int main(void)
             int32_t score = logits[pred_class];
             int32_t unknown_score = (s_active_config->num_classes > 1) ? logits[1] : 0;
 
-            /* Confident Keyword Detected: Class >= 2 with positive margin over 'unknown' */
-            int is_match = (pred_class >= 2 && score > 20 && score > unknown_score + 10);
+            /* Confident Keyword Detected: Class >= 2 with positive margin (+4) over 'unknown' and score > 12 */
+            int is_match = (pred_class >= 2 && score > 12 && score > unknown_score + 4);
 
             if (is_match) {
                 match_hold_hops = 8; /* Hold match indicator for ~768 ms */

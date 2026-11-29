@@ -1,6 +1,38 @@
 # Project Progress: CIMTinyTO
 
-## Last Execution Run: 2026-11-28 19:35 (Run 104: Fix 1 Complete — Zero-Latency Buffer Alignment, Margin-Based Match Threshold, and Real-Time Logit Telemetry)
+## Last Execution Run: 2026-11-28 19:50 (Run 105: Step 1 Complete — Silence RMS Threshold Lowered to 160 & Match Margin Calibrated to +4)
+
+### [Built & Verified]
+- **Silence RMS Threshold Lowered (`firmware/stm32_kws/main.c`):**
+  - Reduced `silence_rms_threshold` from 450 down to **160 counts**.
+  - Room noise on bench is 50–95 counts; 160 provides a clean 2x safety margin while preventing unvoiced fricatives (`/s/` in "STOP") and plosive closure gaps from being prematurely gated as `Mode: IDLE`.
+- **Match Margin Recalibrated (`main.c`):**
+  - Updated confidence rule to:
+    `int is_match = (pred_class >= 2 && score > 12 && score > unknown_score + 4);`
+  - Eliminates the excessive +10 margin barrier, allowing "No" (scores 15–25) and "Go" (scores 30–50) to cleanly trigger `[MATCH]` and turn on the physical Green LED (`LD7`).
+- **MFCC Dynamic Range Sensitivity (`kws_mfcc.c` & `kws_audio_frontend.py`):**
+  - Loosened log-Mel silence gate from $-3.8\text{ dB}$ to **$-4.0\text{ dB}$** ($-40\text{ dB}$), providing an extra 2 dB dynamic headroom for soft speech.
+- **Hardware Flashing:**
+  - Recompiled and programmed `kws_stm32u585.bin` to STM32 B-U585I-IOT02A over SWD at `0x08000000`, verified 100%, reset performed.
+  - All 11 tests pass in `test_kws_pipeline.py`.
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Tiny Tapeout SKY 26d Submission:** ✅ **MERGED & VERIFIED** (PR #86 green, Commit `85b17b98`, provisional Mux 76*).
+- **Pillar 6.0 (Baseline Emulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.1 (Micro-ResNet Vision):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Software & Simulation):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 (Voice KWS Physical Hardware Bring-Up & Hardening):**
+  - **Milestone 1 (Adaptive Active-Frame Pooling & Frontend Threshold):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Milestone 2 (Multi-Formant Modeling & Duration Augmentation in QAT):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Milestone 3 (Embedded C Header Export & Parity Verification):** ✅ **100% COMPLETE & VERIFIED.**
+  - **Hardware Fix 1 & Sensitivity Tuning (Step 1 Complete):** ✅ **FLASHED & READY FOR LIVE TESTING.**
+
+### [Next Steps]
+1. User tests speaking keywords with live serial monitor (`.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py`).
+2. Proceed to User Voice Enrollment or Speech Commands real speech fine-tuning to account for accent / non-native English phonetic characteristics.
+
+## Previous Execution Run: 2026-11-28 19:35 (Run 104: Fix 1 Complete — Zero-Latency Buffer Alignment, Margin-Based Match Threshold, and Real-Time Logit Telemetry)
 
 ### [Built & Verified]
 - **Zero-Latency Sliding Window Alignment (`firmware/stm32_kws/main.c` & `kws_mfcc.h`):**

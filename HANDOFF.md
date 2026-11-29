@@ -1,20 +1,20 @@
-# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Fix 1 Flashed (Zero-Latency Buffer & Logit Telemetry)
+# Session Handoff: Pillar 6.2 (Voice Keyword Spotting) - Step 1 Sensitivity Tuning Flashed
 
-- **Date:** 2026-11-28 19:35
+- **Date:** 2026-11-28 19:50
 - **Machine Session:** Desktop PC (`juliusli`) [Antigravity 2.0 v44.9.1 Active].
 - **Workstation Role on Desktop:** Primary bring-up platform (collocated with Korad supply, PYNQ-Z2, DE10-Lite, analyzer, STM32 B-U585I; Ryzen 5 9600X, 48 GB RAM).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
-- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (HARDWARE FIX 1 FLASHED -> LIVE BENCH TESTING)**
+- **Active Phase:** **PILLAR 6.2 ACOUSTIC HARDENING (STEP 1 SENSITIVITY TUNING FLASHED -> BENCH EVAL)**
 - **Timeline Context:** Tiny Tapeout `ttsky26d` **PR #86 MERGED** (Commit `85b17b98`, $2\times 2$ tiles, all green; updated provisional shuttle mux address `76 *`). Shuttle closes end of November 2026; physical packaged silicon arrives ~June 2027.
 - **Hardware Bench Status:** STM32 B-U585I-IOT02A Discovery Kit connected via USB-C (`CN8`), programmed with firmware `kws_stm32u585.bin`, live on `/dev/ttyACM0` (115,200 baud).
 - **Status Summary & Session Achievements:**
-  1. **Fix 1 Implemented & Flashed:**
-     - **350 ms Buffer Lag Eliminated:** Defined `KWS_TOTAL_WINDOW_SAMPLES = 10,400` in `kws_mfcc.h`. `main.c` now passes the most recent 10,400 samples directly to `kws_pipeline_run`, ensuring newly spoken audio is immediately processed in frame 31 without dead-zone delay.
-     - **Match Threshold Calibrated:** Replaced hardcoded `score > 50` (which suppressed `no`, `stop`, `go`) with multiclass margin: `pred_class >= 2 && score > 20 && score > unknown_score + 10`.
-     - **Full Logit Telemetry:** Real-time HUD prints `[sil:X, unk:Y, yes:Z, no:W, stop:U, go:V]` on every voice frame.
-     - **Firmware Flashed:** Successfully programmed STM32 B-U585I over SWD, verified 100%, reset performed.
+  1. **Step 1 Tuning Implemented & Flashed:**
+     - **Silence RMS Threshold Lowered to 160:** Prevents unvoiced speech and plosive closure gaps (`/s/` and `/t/` in "STOP") from being prematurely gated as IDLE.
+     - **Match Margin Threshold Calibrated:** Rule updated to `pred_class >= 2 && score > 12 && score > unknown_score + 4`. Allows "No" (scores 15–25) and "Go" (scores 30–50) to cleanly trigger `[MATCH]` and turn on the Green LED.
+     - **MFCC Dynamic Gate Loosened:** Set to $-4.0\text{ dB}$ ($-40\text{ dB}$) in C and Python for extra soft-speech sensitivity.
+     - **Firmware Flashed:** Programmed to STM32 B-U585I over SWD, verified 100%, reset performed.
   2. **Ready for User Live Bench Evaluation:**
-     - Run `.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py` to observe real-time score vectors when speaking.
+     - Run `.venv/bin/python3 firmware/stm32_kws/kws_serial_monitor.py` to test keywords.
   - **Global & Workspace Skill Enacted:** Created `~/.gemini/config/skills/pedagogical-implementation-planning/SKILL.md` and `.agents/skills/pedagogical-implementation-planning/SKILL.md`.
   - **Mandatory Planning Guardrail in `AGENTS.md`:** Section 4 mandates that all future pillars/features require an interactive Implementation Plan Artifact (`RequestFeedback: true`) approved by the user BEFORE any code or RTL implementation begins.
   - **Golden 16-Channel Alignment:** 16-channel Mel-filterbank ($50\text{ Hz}$ to $4000\text{ Hz}$) maps 1:1 onto the $16\times 16$ SCIM core with 100% macro row utilization.
