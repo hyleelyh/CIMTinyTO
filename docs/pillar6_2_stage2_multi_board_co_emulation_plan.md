@@ -19,15 +19,15 @@ Instead of computing neural network dot products in CPU software, the STM32 will
 │  ┌───────────────────────────┐                       ┌──────────────────────────────────────────────┐  │
 │  │ Dual MEMS Mics (MP23DB01) │                       │ 50 MHz Master Clock Domain                   │  │
 │  │ MDF1 Sinc5 Decimator      │                       │                                              │  │
-│  │ DMA Ring Buffer (16 kHz)  │    PMOD Ribbon Cable  │  ┌────────────────────────────────────────┐  │  │
-│  │ CMSIS-DSP 16-Mel Engine   │       or Jumpers      │  │ 2-FF CDC Synchronizers & SPI Bridge    │  │  │
-│  │                           │   (3.3V LVCMOS SPI)   │  └──────────────────┬─────────────────────┘  │  │
-│  │ STM32 SPI Master (SPI3)   │──────────────────────▶│                     ▼                        │  │
-│  │ PB5 (MOSI) / PG9 (SCK)    │                       │  ┌────────────────────────────────────────┐  │  │
-│  │ PB13 (CS_N) / PC9 (RST_N) │                       │  │ tt_um_scim_core.v (Frozen Verilog RTL) │  │  │
+│  │ DMA Ring Buffer (16 kHz)  │  7x Male-to-Male      │  ┌────────────────────────────────────────┐  │  │
+│  │ CMSIS-DSP 16-Mel Engine   │  DuPont Jumpers       │  │ 2-FF CDC Synchronizers & SPI Bridge    │  │  │
+│  │                           │  (3.3V LVCMOS SPI1)   │  └──────────────────┬─────────────────────┘  │  │
+│  │ STM32 SPI Master (SPI1)   │──────────────────────▶│                     ▼                        │  │
+│  │ PE15 (MOSI) / PE13 (SCK)  │                       │  ┌────────────────────────────────────────┐  │  │
+│  │ PA4 (CS_N)  / PG7 (RST_N) │                       │  │ tt_um_scim_core.v (Frozen Verilog RTL) │  │  │
 │  │                           │◀──────────────────────│  │ • 16x16 Bipolar Stationary Weights     │  │  │
-│  │ Telemetry HUD & LED Logic │    PB4 (MISO) / PF5   │  │ • 16-Ch Galois LFSR SNG Banks          │  │  │
-│  │ (Green LD7 / Red LD6)     │     (BUSY / DONE)     │  │ • XNOR PE Array & Wallace Trees        │  │  │
+│  │ Telemetry HUD & LED Logic │  PE14 (MISO) / PE4    │  │ • 16-Ch Galois LFSR SNG Banks          │  │  │
+│  │ (Green LD7 / Red LD6)     │   (BUSY / DONE)       │  │ • XNOR PE Array & Wallace Trees        │  │  │
 │  └───────────────────────────┘                       │  └────────────────────────────────────────┘  │  │
 │                                                      └──────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -76,41 +76,73 @@ Because the phase relationship between the two boards drifts continuously, exter
 
 ## 2. Microarchitecture & Pinout Protocol Specification
 
-### 2.1 Physical Wiring & Pin Mapping Table
+### 2.1 Physical Wiring & Pin Mapping Table (Schematic-Verified ✅)
 
-The connection interfaces the STM32 **PMOD Connector (CN4)** to the PYNQ-Z2 **PMOD A Header (`JA`)**:
+> **Verified Against Official Project Manuals & Schematics:**
+> * STM32 B-U585I-IOT02A User Manual (`FeasibilityStudy/um2839-discovery-kit-for-iot-node-with-stm32u5-series-stmicroelectronics.pdf`, Rev 4, Section 7.13, Table 27, p. 35 & Fig. 3, p. 9)
+> * PYNQ-Z2 User Manual (`FeasibilityStudy/pynqz2_user_manual_v1_0.pdf`, Section 16, Fig. 16.1 & Table 13, pp. 23–24)
+> * PYNQ-Z2 Official Schematic (`FeasibilityStudy/TUL_PYNQ_Schematic_R12.pdf`, Sheet 3 & Sheet 11)
+
+The connection interfaces the STM32 **Pmod™ Female Socket (`CN4`)** to the PYNQ-Z2 **Pmod A Female Socket (`PMODA` / `JA`)** using **7 individual male-to-male DuPont jumper wires**:
 
 ```
-        STM32 B-U585I (CN4 Header)               PYNQ-Z2 FPGA (PMOD A / Header JA)
-      ┌─────────────────────────────┐         ┌─────────────────────────────────┐
-Pin 1 │ PB13 (SPI_CS_N)             │────────▶│ Pin 1 (Y18) - spi_cs_n          │
-Pin 2 │ PB5  (SPI3_MOSI)            │────────▶│ Pin 2 (Y19) - spi_mosi          │
-Pin 3 │ PB4  (SPI3_MISO)            │◀────────│ Pin 3 (Y16) - spi_miso          │
-Pin 4 │ PG9  (SPI3_SCK)             │────────▶│ Pin 4 (Y17) - spi_sck           │
-Pin 5 │ GND (Common Digital Ground) │═════════│ Pin 5 (GND) - Common Ground     │
-Pin 6 │ VCC 3.3V (Optional Sense)   │- - - - -│ Pin 6 (VCC) - (Unconnected)*    │
-Pin 7 │ PF5  (BUSY / DONE Status)   │◀────────│ Pin 7 (U18) - core_busy_done     │
-Pin 8 │ PC9  (Hardware RST_N)       │────────▶│ Pin 8 (U19) - core_rst_n        │
-      └─────────────────────────────┘         └─────────────────────────────────┘
+        STM32 B-U585I (CN4 Female Socket)        PYNQ-Z2 FPGA (PMOD A / JA Female Socket)
+      ┌───────────────────────────────────┐   ┌──────────────────────────────────────────┐
+Pin 1 │ PA4  (STMOD+.1_SPI1_NSS  / CS_N)  │──▶│ Pin 1 (JA1_P, Y18, 200Ω) - spi_cs_n      │
+Pin 2 │ PE15 (STMOD+.1_SPI1_MOSI / MOSI)  │──▶│ Pin 2 (JA1_N, Y19, 200Ω) - spi_mosi      │
+Pin 3 │ PE14 (STMOD+.1_SPI1_MISO / MISO)  │◀──│ Pin 3 (JA2_P, Y16, 200Ω) - spi_miso      │
+Pin 4 │ PE13 (STMOD+.1_SPI1_SCK  / SCK)*  │──▶│ Pin 4 (JA2_N, Y17, 200Ω) - spi_sck       │
+Pin 5 │ GND  (Common Digital Ground)      │═══│ Pin 5 (GND)              - Common Ground │
+Pin 6 │ 3V3  (DO NOT CONNECT!)            │ X │ Pin 6 (VCC3V3)           - UNCONNECTED!  │
+Pin 7 │ PE4  (STMOD+.1_INT / BUSY_DONE)   │◀──│ Pin 7 (JA3_P, U18, 200Ω) - core_busy     │
+Pin 8 │ PG7  (STMOD+.1_RST / RST_N)**     │──▶│ Pin 8 (JA3_N, U19, 200Ω) - core_rst_n    │
+Pin 9 │ NC                                │   │ Pin 9 (JA4_P, W18, 200Ω) - Spare         │
+Pin10 │ NC                                │   │ Pin10 (JA4_N, W19, 200Ω) - Spare         │
+Pin11 │ GND  (Optional 2nd Ground)        │   │ Pin11 (GND)              - Optional GND  │
+Pin12 │ 3V3  (DO NOT CONNECT!)            │ X │ Pin12 (VCC3V3)           - UNCONNECTED!  │
+      └───────────────────────────────────┘   └──────────────────────────────────────────┘
+```
+
+#### Physical Connector Pin Orientation (Looking Straight INTO Either Female Pmod Socket, PCB Flat Underneath):
+```
+Looking directly INTO the open 2x6 female Pmod socket (on BOTH STM32 CN4 and PYNQ-Z2 PMOD A):
+
+  Top Row:     [Pin 6: 3V3]  [Pin 5: GND]  [Pin 4: SCK]  [Pin 3: MISO] [Pin 2: MOSI] [Pin 1: CS_N]  <-- Pin 1 is TOP-RIGHT!
+  Bottom Row:  [Pin12: 3V3]  [Pin11: GND]  [Pin10: NC]   [Pin 9: NC]   [Pin 8: RST]  [Pin 7: BUSY]  <-- Pin 7 is BOTTOM-RIGHT!
 ```
 
 > [!CAUTION]
-> **Power Isolation Rule (`*`):**
-> Both the STM32 and the PYNQ-Z2 are independently powered via USB from the workstation host. Pin 6 (3.3V) **must NOT be tied together** to prevent cross-regulation currents between the two board power supplies. **Only the Ground line (Pin 5) must be solidly tied** to establish a common digital reference plane.
+> **CRITICAL PHYSICAL SAFETY GUARDRAILS (READ BEFORE PLUGGING IN WIRES!):**
+> 1. **NEVER Use a Straight 12-Pin Pmod Ribbon Cable Between Two Host Boards!**
+>    - Both `CN4` (STM32) and `PMOD A` (PYNQ-Z2) are **female** right-angle sockets facing outward. Bridging them face-to-face with a straight ribbon cable **mirrors left-to-right** (mapping Pin 1 $\leftrightarrow$ Pin 6 `3V3` and Pin 2 $\leftrightarrow$ Pin 5 `GND`, creating a **direct power short!**) and ties both 3.3V regulators together!
+>    - **Mandatory Safe Method:** Use **7 individual Male-to-Male DuPont jumper wires** connecting Pin $k \leftrightarrow$ Pin $k$ for Pins `1, 2, 3, 4, 5, 7, 8` only.
+> 2. **Power Isolation Rule (Pins 6 & 12):**
+>    - Both boards are independently powered via USB. **Pins 6 and 12 (`3V3`) MUST remain UNCONNECTED** (no $200\,\Omega$ protection exists on power pins—they can source up to $1\text{ A}$). **Only Pin 5 (`GND`)** (and optionally Pin 11 `GND`) must be connected.
+> 3. **Built-In FPGA I/O Protection:**
+>    - Per `TUL_PYNQ_Schematic_R12.pdf` Sheet 3, all 8 PMOD A signal pins (`JA1_P` through `JA4_N`) include built-in **$200\,\Omega$ 1% series current-limiting resistors (`R1–R8`)** and ESD diode arrays, capping accidental I/O contention current to $3.3\text{V} / 200\,\Omega = 16.5\text{ mA}$.
+> 4. **Shared Connectors Notice:**
+>    - On STM32 B-U585I: `CN4` (Pmod) shares signals with `CN3` (STMod+1) and Arduino `CN13` (`D11–D13`); keep `CN3` and Arduino `D11–D13` empty.
+>    - On PYNQ-Z2: `PMOD A` shares signals with the Raspberry Pi 40-pin header; keep the Raspberry Pi header empty.
 
-### 2.2 Board Pinout Cross-Reference
+### 2.2 Board Pinout Cross-Reference (100% Schematic-Verified ✅)
 
-| Function | STM32 Pin | STM32 Alternate Function | PYNQ-Z2 Pin | Zynq-7020 Package Ball | Direction (STM32 Ref) | Electrical Spec |
+| Function | STM32 Pin | STM32 Peripheral / AF | PYNQ-Z2 Pin | Zynq-7020 Ball (Bank 34) | Direction (STM32 Ref) | Electrical Spec |
 | :--- | :--- | :--- | :--- | :--- | :---: | :---: |
-| **SPI Chip Select** | `PB13` | GPIO Output (Software CS) | PMOD A Pin 1 | `Y18` (Bank 34) | Output $\to$ Input | 3.3V LVCMOS |
-| **SPI Data Out (MOSI)** | `PB5` | `AF6` (`SPI3_MOSI`) | PMOD A Pin 2 | `Y19` (Bank 34) | Output $\to$ Input | 3.3V LVCMOS |
-| **SPI Data In (MISO)** | `PB4` | `AF6` (`SPI3_MISO`) | PMOD A Pin 3 | `Y16` (Bank 34) | Input $\leftarrow$ Output | 3.3V LVCMOS |
-| **SPI Serial Clock** | `PG9` | `AF6` (`SPI3_SCK`) | PMOD A Pin 4 | `Y17` (Bank 34) | Output $\to$ Input | 3.3V LVCMOS |
+| **SPI Chip Select** | `PA4` | GPIO Output (Software CS) / `STMOD+.1_SPI1_NSS` | PMOD A Pin 1 | `Y18` (`JA1_P`, $200\,\Omega$) | Output $\to$ Input | 3.3V LVCMOS |
+| **SPI Data Out (MOSI)** | `PE15` | `GPIO_AF5_SPI1` (`SPI1_MOSI`) | PMOD A Pin 2 | `Y19` (`JA1_N`, $200\,\Omega$) | Output $\to$ Input | 3.3V LVCMOS |
+| **SPI Data In (MISO)** | `PE14` | `GPIO_AF5_SPI1` (`SPI1_MISO`) | PMOD A Pin 3 | `Y16` (`JA2_P`, $200\,\Omega$) | Input $\leftarrow$ Output | 3.3V LVCMOS |
+| **SPI Serial Clock** | `PE13`* | `GPIO_AF5_SPI1` (`SPI1_SCK`) | PMOD A Pin 4 | `Y17` (`JA2_N`, $200\,\Omega$) | Output $\to$ Input | 3.3V LVCMOS |
 | **Common Ground** | `GND` | Ground Plane | PMOD A Pin 5 | `GND` | Reference | $0.0\text{V}$ |
-| **Hardware Ready/Busy** | `PF5` | GPIO Input (STMOD+.2_INT) | PMOD A Pin 7 | `U18` (Bank 34) | Input $\leftarrow$ Output | 3.3V LVCMOS |
-| **Hardware Reset** | `PC9` | GPIO Output (STMOD+.2_TIM) | PMOD A Pin 8 | `U19` (Bank 34) | Output $\to$ Input | 3.3V LVCMOS |
+| **Hardware Ready/Busy** | `PE4` | GPIO Input (`STMOD+.1_INT`) | PMOD A Pin 7 | `U18` (`JA3_P`, $200\,\Omega$) | Input $\leftarrow$ Output | 3.3V LVCMOS |
+| **Hardware Reset** | `PG7`** | GPIO Output (`STMOD+.1_RST`) | PMOD A Pin 8 | `U19` (`JA3_N`, $200\,\Omega$) | Output $\to$ Input | 3.3V LVCMOS |
 
-*(Note: On STM32 B-U585I, GPIO `PH13` must be driven LOW at power-up to set the on-board analog multiplexer to route SPI3 signals to PMOD CN4).*
+**Critical STM32U585 Hardware Initialization Requirements:**
+1. **Board Switch Multiplexer (`PH13`):** Per UM2839 Table 27, `PH13` (`STMOD+.UART2_SPI1_SEL`) **must be configured as GPIO Output LOW (`0`)** at power-up to route `SPI1` (`PA4`, `PE15`, `PE14`, `PE13`) to `CN4` instead of `UART2`.
+2. **`*` Blue Arduino LED (`LD2`) Note:** `PE13` (`SPI1_SCK`) is also tied to the blue `LD2` LED via a buffer/transistor (`Q3`, UM2839 p. 31 & 39)—this creates zero conflict and provides a handy visual activity indicator when SPI1 clocks!
+3. **`**` STM32U5 `VDDIO2` Power Domain (`PG7`):** On STM32U585, `GPIOG[15:2]` reside on the independent `VDDIO2` supply rail, which is electrically isolated at reset. Firmware **must** call `HAL_PWREx_EnableVddIO2()` before toggling `PG7` (`RST_N`), otherwise `PG7` remains high-Z!
+4. **PMOD B (`JB`) Logic Analyzer Snooping Pins (Schematic-Verified via `TUL_PYNQ_Schematic_R12.pdf` Sheet 11):**
+   - `JB1_P` (Pin 1) = `W14`, `JB1_N` (Pin 2) = `Y14`, `JB2_P` (Pin 3) = `T11`, `JB2_N` (Pin 4) = `T10`
+   - `JB3_P` (Pin 7) = `V16`, `JB3_N` (Pin 8) = `W16`, `JB4_P` (Pin 9) = `V12`, `JB4_N` (Pin 10) = `W13`
 
 ---
 
@@ -202,7 +234,7 @@ We break the STAGE 2 implementation into **4 paced, verifiable milestones**:
 ### Milestone 3: STM32 Hardware SPI Coprocessor Driver & Diagnostic Loopback
 * **What is being built:**
   - Refactoring `firmware/stm32_kws/scim_coprocessor.c` and `.h`:
-    - Replaces internal C simulation with hardware `SPI3` peripheral and GPIOs (`PB13`, `PB5`, `PB4`, `PG9`, `PF5`, `PC9`, `PH13`).
+    - Replaces internal C simulation with hardware `SPI1` peripheral (`GPIO_AF5_SPI1`) and verified GPIOs (`PA4`, `PE15`, `PE14`, `PE13`, `PE4`, `PG7`, plus multiplexer select `PH13 = LOW` and `HAL_PWREx_EnableVddIO2()` for `PG7`).
     - Configures DMA or interrupt-driven SPI transfers at $10\text{--}20\text{ MHz}$.
   - Diagnostic test program (`firmware/stm32_kws/test_spi_scim_loopback.c`):
     - Sends deterministic test matrices (e.g. identity matrix, all +1s) to the FPGA.
@@ -231,8 +263,8 @@ We break the STAGE 2 implementation into **4 paced, verifiable milestones**:
 
 Before we start Milestone 1, please review these 3 design trade-offs:
 
-1. **Jumper Wiring Preference:**
-   - Do you have a standard **6-pin or 12-pin female-to-female PMOD ribbon cable**, or will you be using **individual DuPont female-to-female jumper wires** between the STM32 CN4 header and PYNQ-Z2 JA header? (Both work perfectly; ribbon cables offer slightly lower loop inductance).
+1. **Jumper Wiring Availability:**
+   - Since both STM32 `CN4` and PYNQ-Z2 `PMOD A` are **2×6 female sockets**, do you have **7 individual male-to-male DuPont jumper wires** (shortest length available, ideally 10–15 cm) ready on your bench?
 2. **Initial SPI Clock Speed:**
    - We recommend starting at **$10\text{ MHz}$ SPI clock** during Milestone 1 & 2 for maximum noise margin and forgiving signal integrity on bench jumpers, then ramping up to **$20\text{ MHz}$** once verified. Does that sound good?
 3. **PYNQ-Z2 Programming Mode:**

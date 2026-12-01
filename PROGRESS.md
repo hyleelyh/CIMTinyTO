@@ -1,5 +1,38 @@
 # Project Progress: CIMTinyTO
 
+## Last Execution Run: 2026-11-30 21:06 (Run 111: Pillar 6.2 — Stage 2 Official Schematic & Manual Pinout Audit + STM32 Zero-Mistake Verification Workflow)
+
+### [Built / Updated]
+- **Updated `docs/pillar6_2_stage2_multi_board_co_emulation_plan.md` (and interactive artifact)** with 100% schematic-verified pinouts, electrical safety guardrails, and exact board initialization requirements.
+
+### [Architecture Decisions & Official Hardware Audit Findings]
+- **Audited Official Project PDFs:**
+  - `FeasibilityStudy/um2839-discovery-kit-for-iot-node-with-stm32u5-series-stmicroelectronics.pdf` (UM2839 Rev 4, Table 27 p. 35, Fig. 3 p. 9, pp. 38–42).
+  - `FeasibilityStudy/pynqz2_user_manual_v1_0.pdf` (Fig. 16.1 & Tables 13–14, pp. 23–24).
+  - `FeasibilityStudy/TUL_PYNQ_Schematic_R12.pdf` (Sheets 3 & 11).
+- **4 Critical Hardware Catches Resolved Before Wiring:**
+  1. **STM32 `CN4` Pmod Uses `SPI1` (NOT `SPI3`):** Verified against UM2839 Table 27 (`PH13 = LOW`):
+     - Pin 1 = `PA4` (`CS_N`), Pin 2 = `PE15` (`SPI1_MOSI`, `GPIO_AF5_SPI1`), Pin 3 = `PE14` (`SPI1_MISO`, `GPIO_AF5_SPI1`), Pin 4 = `PE13` (`SPI1_SCK`, `GPIO_AF5_SPI1`, also drives blue LED `LD2` via `Q3`), Pin 5 = `GND`, Pin 7 = `PE4` (`BUSY_DONE`), Pin 8 = `PG7` (`RST_N`). Zero conflicts with MDF1 mics, USART1, or LD6/LD7.
+  2. **STM32U585 `VDDIO2` Guardrail:** `PG7` (`GPIOG`) resides on the independent `VDDIO2` domain and requires `HAL_PWREx_EnableVddIO2()` in firmware before toggling.
+  3. **Female Pmod Socket Mirroring & Power Short Trap:** Both `CN4` and `PMOD A` are 2×6 right-angle **female** sockets. Straight 12-pin ribbon cables between two host boards mirror Pin 1 $\leftrightarrow$ Pin 6 (`3V3`) and Pin 2 $\leftrightarrow$ Pin 5 (`GND`). **Mandatory safe wiring:** 7 individual **male-to-male** DuPont jumpers on Pins `1, 2, 3, 4, 5, 7, 8` only; Pins `6` and `12` (`3V3`) strictly UNCONNECTED.
+  4. **PYNQ-Z2 Schematic Confirmation:** `PMOD A` balls (`Y18, Y19, Y16, Y17, U18, U19, W18, W19`, Bank 34, 3.3V) verified 100%, with built-in $200\,\Omega$ 1% series current-limiting resistors (`R1–R8`) capping I/O contention to $16.5\text{ mA}$. Also verified exact `PMOD B` balls (`W14, Y14, T11, T10, V16, W16, V12, W13`) for Milestone 4 logic analyzer snooping.
+- **Full 3-Layer Inference Timing Budget Verified (Including All 3 Weight Reloads):**
+  - Weight-Stationary reuse amortizes Layer 1 & Layer 2 weight loading ($13.2\,\mu\text{s}$) across 32 frames ($0.41\,\mu\text{s/frame}$, $1.6\%$ of layer time).
+  - Complete 3-layer inference (65 frames + 3 weight loads = $39.6\,\mu\text{s}$ weights) takes **$1.67\text{ ms}$ @ 20 MHz SPI** ($3.01\text{ ms}$ @ 10 MHz SPI), consuming only $1.7\%$ of the $96\text{ ms}$ real-time hop interval.
+- **5-Gate Zero-Mistake STM32 Bring-Up Method Defined:** Includes mandatory standalone **1-wire CN4 Pin 2 $\leftrightarrow$ Pin 3 (`MOSI` $\leftrightarrow$ `MISO`) loopback self-test** + multimeter check of `PA4`/`PG7` before connecting any wire to the PYNQ-Z2.
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Tiny Tapeout SKY 26d Submission:** ✅ **MERGED & VERIFIED** (PR #86 green, Commit `85b17b98`, provisional Mux 76*).
+- **Pillar 6.0 & 6.1:** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 — Stage 1 (STM32 Standalone Acoustic Bring-Up):** ✅ **100% COMPLETE & SIGNED OFF ON HARDWARE.**
+- **Pillar 6.2 — Stage 2 (STM32 + PYNQ-Z2 Multi-Board Co-Emulation):** 🟡 **SCHEMATIC-VERIFIED PLAN READY FOR USER APPROVAL.**
+- **Pillar 6.3 (Motor Vibration Anomaly Detection):** ⏸️ **QUEUED (Fresh Session Post-Stage 2).**
+
+### [Next Steps]
+1. User reviews updated schematic-verified Stage 2 plan (`docs/pillar6_2_stage2_multi_board_co_emulation_plan.md`) and confirms approval + jumper/clock/bitstream preferences.
+2. Execute Stage 2 **Milestone 1** (standalone 1-wire CN4 loopback test, then safe 7-wire PMOD hookup) followed by Milestones 2–4.
+
 ## Last Execution Run: 2026-11-29 20:55 (Run 110: Pillar 6.2 — Stage 2 Multi-Board Hardware Co-Emulation Architecture & Pedagogical Analysis Enacted)
 
 ### [Pillar 6.2 — Stage 2 Architectural Blueprint & Physical Analysis]
