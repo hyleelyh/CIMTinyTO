@@ -1,5 +1,24 @@
 # Project Progress: CIMTinyTO
 
+## Last Execution Run: 2026-12-07 08:39 (Run 113: Pillar 6.2 — Stage 2 Pedagogical Review Session 1: FPGA Bridge RTL, CDC & Timing Analysis)
+
+### [Built / Documented]
+- **Created `docs/walkthrough_pillar6_2_stage2_rtl_cdc_review.md`:**
+  - Documented Topic 1 review covering two-plane wrapper topology (`tt_scim_stage2_wrapper.v`), 2-FF/3-FF `(* ASYNC_REG = "TRUE" *)` CDC synchronizers and `core_rst_n` in `spi_to_tt_bridge.v`, `pynq_z2_stage2.xdc` pin pulls and `set_false_path` constraints, the worst-case $91\text{–}100\text{ ns}$ round-trip delay explaining why `10 MHz` passed `iverilog` simulation yet failed intermittently on silicon while `5.0 MHz` (`SPI_BAUDRATEPRESCALER_32`, $\ge 100\text{ ns}$ setup margin) closed cleanly, and frozen-ASIC guardrails (`pending_start` Hole #4 mutex + `acc_cache[0:31]` auto-readout FSM).
+  - Included study checklist for Topics 2–4 (Vivado timing/resource reports, STM32 `SPI1`/UART driver, and live `"GO"`/`"NO"` acoustic upgrade vs. Pillar 6.3 decision).
+
+### [Architecture Decisions]
+- No RTL, firmware, or bitstream files were modified (`src/tt_um_scim_core.v` remains 100% frozen).
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Pillar 6.0 & 6.1:** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 — Stage 1 & Stage 2:** ✅ **100% FUNCTIONALLY VERIFIED ON HARDWARE (`33/33` pytest, `6,240/6,240` FPGA accumulators @ 0 LSB);** pedagogical study & review in progress on `juliusli-MSI` (Topic 1 complete; Topics 2–4 queued).
+- **Pillar 6.3 (Motor Vibration Anomaly Detection):** ⏸️ **QUEUED (Fresh Session Post-Pillar 6.2).**
+
+### [Next Steps]
+1. Continue detailed walkthrough of `docs/walkthrough_pillar6_2_stage2_rtl_cdc_review.md` (Topics 2–4: Vivado reports, STM32 `SPI1` driver, and live bench Option A vs. Option B decision).
+
 ## Last Execution Run: 2026-12-06 17:08 (Run 112: Pillar 6.2 — Stage 2 Multi-Board Hardware Co-Emulation COMPLETE Across Milestones 1–4)
 
 ### [Built & Verified Across Stage 2 Milestones 1–4]
