@@ -50,8 +50,9 @@ Whenever an agent nears completion of the active Pillar:
    - Ensure 0 errors, 0 warnings, and 100% test coverage pass.
 
 2. **State Synchronization:**
+   - Ensure any substantive side-question discussions, cross-project architectural/foundry comparisons, model performance diagnostics, or publication/roadmap decisions from the session are distilled into `docs/` (so they are not left only in machine-local chat history).
    - Update `PROGRESS.md` with:
-     - All files built/modified.
+     - All files built/modified (including `docs/` discussion notes).
      - Architectural decisions and physical trade-offs.
      - Current pipeline state marking the Pillar as 100% complete and frozen.
      - Next steps outlining the deliverables for the subsequent Pillar.

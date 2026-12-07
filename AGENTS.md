@@ -21,7 +21,11 @@ The primary user goal is to **learn every essential perspective of ASIC/chip des
 * **Clear Conceptual Visuals:** Use text/ASCII diagrams and mathematical formulations so microarchitectural concepts are visually and intuitively understood before diving into raw Verilog or Python code.
 
 ### 2. Bi-Directional State Synchronization (CRITICAL)
-Whenever an agent executes a workflow, implements code, or modifies architecture, it MUST execute the following sync steps prior to job termination:
+Whenever an agent executes a workflow, implements code, modifies architecture, or conducts a **substantive side-question, technical Q&A, or strategic discussion** (e.g., foundry/macro comparisons, model performance diagnostics, publication plans, or project-wide roadmap decisions), it MUST execute the following sync steps prior to job termination / session wrap-up:
+
+* **Persist Side-Question Discussions & Decisions (`docs/`):**
+  - Do NOT leave important project discussions trapped in machine-local chat transcripts. Distill substantive Q&A conclusions, trade-off tables, benchmarks, and decisions into a dedicated or topic-relevant Markdown file under `docs/` (for example, `docs/notes_<topic>.md` or the active walkthrough doc) so they sync across Desktop PC (`juliusli`) and Laptop (`juliusli-MSI`).
+  - Trivial one-off factual lookups with no project impact do not require a commit, whereas any discussion producing project-level insights, comparisons, or decisions MUST be documented and committed.
 
 * **Update `PROGRESS.md`** at the project root with the following structure:
   ```markdown

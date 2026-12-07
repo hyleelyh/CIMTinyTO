@@ -1,5 +1,20 @@
 # Project Progress: CIMTinyTO
 
+## Last Execution Run: 2026-12-07 08:50 (Run 115: Workflow Rule Update — Persist Substantive Side-Question & Strategic Q&A Discussions to Git)
+
+### [Built / Updated]
+- **Updated `AGENTS.md` (Section 2: Bi-Directional State Synchronization):**
+  - Expanded sync triggers beyond code/architecture edits to explicitly cover **substantive side-question, technical Q&A, and strategic discussions** (foundry/macro comparisons, model performance diagnostics, publication plans, cross-pillar roadmap decisions).
+  - Mandated distilling those discussions into `docs/` Markdown notes and syncing via `PROGRESS.md`, `HANDOFF.md`, and `git push` (`[skip ci]`) so insights are shared between Desktop PC (`juliusli`) and Laptop (`juliusli-MSI`).
+- **Updated `.agents/skills/pillar-session-isolation/SKILL.md` (Step 2: State Synchronization):**
+  - Added explicit check to ensure any side-question design/strategy notes in `docs/` are persisted and listed during Pillar wrap-up.
+
+### [Current Pipeline State]
+- Unchanged from Run 112–114: **Pillar 6.2 — Stage 2** remains 100% functionally verified on bench hardware (`33/33` pytest, `6,240/6,240` FPGA accumulators @ `0 LSB`); `src/` RTL **100% untouched & frozen**.
+
+### [Next Steps]
+1. Continue Stage 2 walkthrough in `docs/walkthrough_pillar6_2_stage2_rtl_cdc_review.md` (Topics 2–4) and review `docs/cim_accuracy_scaling_and_publication_roadmap.md`.
+
 ## Last Execution Run: 2026-12-07 08:45 (Run 114: Laptop Architectural Review — CIM Accuracy Root-Cause Analysis, Latency Scaling, TSMC DCIM Comparison & Late-2027 Publication Roadmap)
 
 ### [Built / Documented]
