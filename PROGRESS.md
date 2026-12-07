@@ -1,5 +1,37 @@
 # Project Progress: CIMTinyTO
 
+## Last Execution Run: 2026-12-06 17:08 (Run 112: Pillar 6.2 — Stage 2 Multi-Board Hardware Co-Emulation COMPLETE Across Milestones 1–4)
+
+### [Built & Verified Across Stage 2 Milestones 1–4]
+- **Milestone 1 (Physical CN4 `SPI1` Interconnect & Standalone STM32 Gate-4 Self-Test):**
+  - Created `firmware/stm32_kws/scim_hw_spi1.h` & `.c` (`PH13=LOW` board mux, `HAL_PWREx_EnableVddIO2()` for `PG7`, `GPIO_PULLDOWN` on `MISO`/`BUSY`), `scripts/test_stm32_cn4_loopback.py`.
+  - Fixed HAL `ORE` overrun lockup in `firmware/stm32_kws/main.c` via direct sticky flag clearing + `RXNE`/`RDR` polling.
+  - Physically verified 297/297 byte CN4 1-wire loopback (`SELFTEST_PASS`) and `0.0V <-> 3.3V` multimeter toggles on `PA4`/`PG7`.
+- **Milestone 2 (PYNQ-Z2 FPGA Bridge RTL, Simulation & Vivado Bitstream):**
+  - Created `fpga/pynq_z2/rtl/spi_to_tt_bridge.v` (2-FF/3-FF `ASYNC_REG` CDC synchronizers, SPI Mode 0 slave, zero-wait auto-readout FSM around frozen `src/tt_um_scim_core.v`) and `tt_scim_stage2_wrapper.v` (`REG_MAGIC = 0x53433202`, PMOD B snooping, LED0–LED3 status).
+  - Verified **0-warning Verilator `-Wall`** and **bit-exact 0 LSB Icarus Verilog co-simulation** (`test/tb_spi_to_tt_bridge.v`).
+  - Synthesized `fpga/pynq_z2/overlay/scim_pynq_stage2.bit` & `.hwh` (`WNS = +6.192 ns`, `WHS = +0.106 ns`, `0` failing endpoints out of 4,665, `Slice LUTs: 1845 (3.47%)`, `Slice Registers: 1675 (1.57%)`, `Bonded IOB: 18`) and verified `stage2_co_emulation_overlay.ipynb` live on PYNQ-Z2 (`REG_MAGIC = 0x53433202`, `LED0` blinking).
+- **Milestone 3 (Hardware `SPI1` Offload Driver & 100-Vector 0-LSB FPGA Parity):**
+  - Upgraded `firmware/stm32_kws/scim_coprocessor.h` & `.c` with `SCIM_BACKEND_FPGA_SPI`, `[col][row]` $\to$ `weight_matrix[row*16+col]` transpose packing, and boot auto-detect.
+  - Resolved 10 MHz physical round-trip CDC + $200\,\Omega$ PMOD RC setup violation by setting `SPI1` to **5.0 MHz** (`SPI_BAUDRATEPRESCALER_32`, `>100 ns` setup margin) and fixed 31 KB audio `memmove` UART `ORE` via `s_quiet_mode` fast-path.
+  - Executed `scripts/test_stage2_fpga_parity.py`: **100/100 vectors (1,600/1,600 accumulators) matched `SCIMRTLGoldenModel` with 0 LSB error** (`min=100 us, mean=100.0 us, max=101 us`).
+- **Milestone 4 (Live Multi-Board KWS Demo, Benchmark, Waveforms & 33/33 Pytest):**
+  - Added `[FPGA]`/`[CPU ]` live HUD tags (`main.c`, ~35.4 ms end-to-end live FPGA inference), interactive `kws_serial_monitor.py` (`f`/`p`/`q`), `scripts/benchmark_stage2_kws_hw.py` (**6/6 voice classes accurately spotted across 390 tiles / 6,240 accumulators @ 0 LSB RTL error**, `6.50 ms` upper-bound HW time), and `docs/stage2_waveform_snooping_guide.md`.
+  - Updated `test/test_kws_pipeline.py` (enrolled profile verification) and added `test/test_stage2_spi_bridge.py`.
+  - **Full Regression Suite Passed:** **33/33 pytest tests PASS in 35.44s** (`src/` RTL **100% untouched & frozen**).
+
+### [Current Pipeline State]
+- **Pillars 1–5:** ✅ 100% COMPLETE, SIGNED OFF & FROZEN.
+- **Pillar 6.0 & 6.1:** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 — Stage 1 (STM32 Standalone Acoustic Bring-Up):** ✅ **100% COMPLETE & SIGNED OFF.**
+- **Pillar 6.2 — Stage 2 (STM32 + PYNQ-Z2 Multi-Board Co-Emulation):** ✅ **100% FUNCTIONALLY VERIFIED ON HARDWARE (`33/33` pytest, `6,240/6,240` FPGA accumulators @ 0 LSB);** User noted `"YES"` and `"STOP"` trigger well while `"GO"`/`"NO"` live accuracy has headroom due to global average pooling + 96B capacity.
+- **Pillar 6.3 (Motor Vibration Anomaly Detection):** ⏸️ **QUEUED (Fresh Session Post-Pillar 6.2).**
+
+### [Next Steps for Next Session]
+- Decide with user at start of next session:
+  1. **(Optional Acoustic Accuracy Boost for Pillar 6.2 Stage 2):** Plan & implement **Upgrade #1 (3-Segment Begin/Middle/End Temporal Pyramid Pooling + stronger `"GO"`/`"NO"` enrollment)** on the frozen FPGA gates (+200 µs compute, zero RTL change), **OR**
+  2. **Sign Off Pillar 6.2 & Open Fresh Session for Pillar 6.3:** Motor Vibration Anomaly Detection Pipeline (STM32 `ISM330DHCX` 3D IMU + 16-harmonic FFT autoencoder).
+
 ## Last Execution Run: 2026-11-30 21:06 (Run 111: Pillar 6.2 — Stage 2 Official Schematic & Manual Pinout Audit + STM32 Zero-Mistake Verification Workflow)
 
 ### [Built / Updated]

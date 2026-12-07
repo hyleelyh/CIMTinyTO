@@ -13,6 +13,7 @@
 #include "b_u585i_iot02a_audio.h"
 #include "kws_pipeline.h"
 #include "kws_weights_embedded.h"
+#include "scim_hw_spi1.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -37,6 +38,7 @@ volatile uint32_t g_button_pressed = 0;
 /* Active Model Selection (0 = 4-Class, 1 = 6-Class) */
 static int s_active_model_idx = 1; /* Default to 6-Class */
 static const KWSConfig_t *s_active_config = &kws_config_6class;
+static int s_quiet_mode = 0;       /* 1 = Suppress VU-meter/audio prints for host parity scripts */
 
 /* Spectrogram Streaming Protocol for Remote Calibration & Voice Enrollment */
 static int s_capture_mode = 0;        /* 0 = Normal, 1 = Armed for Speech, 2 = Armed for Silence */
@@ -51,6 +53,10 @@ static void Print_Banner(void);
 static uint32_t Compute_RMS(const int16_t *samples, int count);
 static void Print_VU_Meter(uint32_t rms, int is_silent);
 static void Transmit_Spectrogram_Frame(const uint8_t spec[KWS_NUM_MEL_BINS][KWS_NUM_FRAMES], uint32_t peak_rms);
+static int Read_Uart_Byte_Timeout(uint8_t *out, uint32_t timeout_ms);
+static int Hex_Nibble(uint8_t ch);
+static void Run_FPGA_Ping_Smoke_Test(void);
+static void Handle_Host_Vector_Command(void);
 
 /**
   * @brief Retarget printf to COM1 Virtual COM Port (USART1 @ 115,200 baud).
@@ -108,6 +114,27 @@ int main(void)
 
     /* 7. Print Hardware Startup Banner */
     Print_Banner();
+
+    /* 7b. Initialize CN4 Pmod SPI1 Master & Auto-Detect PYNQ-Z2 Stage 2 FPGA */
+    if (scim_hw_spi1_init() == 0) {
+        printf("[INIT] CN4 Pmod SPI1 Master initialized (5 MHz, Mode 0, PH13=LOW, VDDIO2=ON).\r\n");
+        scim_hw_spi1_reset_pulse(2);
+        HAL_Delay(2);
+
+        uint8_t fpga_id[4] = {0};
+        uint8_t fpga_status = 0;
+        if (scim_fpga_ping(fpga_id, &fpga_status) == 0) {
+            scim_set_backend(SCIM_BACKEND_FPGA_SPI);
+            printf("[INIT] PYNQ-Z2 FPGA DETECTED (ID: %02X %02X %02X %02X, Status: 0x%02X) -> Hardware Co-Emulation ACTIVE!\r\n",
+                   fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3], fpga_status);
+        } else {
+            scim_set_backend(SCIM_BACKEND_CPU_SIM);
+            printf("[INIT] PYNQ-Z2 FPGA not detected on CN4 (ID: %02X %02X %02X %02X) -> Stage 1 CPU Sim fallback.\r\n",
+                   fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3]);
+        }
+    } else {
+        printf("[WARN] CN4 Pmod SPI1 Master init failed; Stage 1 audio continues.\r\n");
+    }
 
     /* 8. Initialize Audio IN Driver (Digital MEMS Mic 1, 16 kHz, 16-bit) */
     printf("[INIT] Configuring MDF1 Sinc5 Decimation Filter (D=176)...\r\n");
@@ -176,9 +203,14 @@ int main(void)
                    s_active_config->num_classes);
         }
 
-        /* Check Serial Command for Remote Voice Enrollment / Calibration (Non-Blocking) */
-        uint8_t rx_cmd = 0;
-        if (HAL_UART_Receive(&hcom_uart[COM1], &rx_cmd, 1, 0) == HAL_OK) {
+        /* Check Serial Command for Remote Calibration / Stage 2 Diagnostics (ORE-Safe Non-Blocking) */
+        if (__HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_ORE) ||
+            __HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_FE)  ||
+            __HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_NE)) {
+            __HAL_UART_CLEAR_FLAG(&hcom_uart[COM1], UART_CLEAR_OREF | UART_CLEAR_FEF | UART_CLEAR_NEF);
+        }
+        if (__HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_RXNE)) {
+            uint8_t rx_cmd = (uint8_t)(hcom_uart[COM1].Instance->RDR & 0xFFU);
             if (rx_cmd == 'C' || rx_cmd == 'c') {
                 s_capture_mode = 1;
                 s_speech_active_count = 0;
@@ -190,6 +222,37 @@ int main(void)
                 const int16_t *recent_audio = &s_audio_sliding_window[AUDIO_WINDOW_SAMPLES - KWS_TOTAL_WINDOW_SAMPLES];
                 kws_mfcc_extract_spectrogram(recent_audio, KWS_TOTAL_WINDOW_SAMPLES, spec);
                 Transmit_Spectrogram_Frame(spec, 50);
+            } else if (rx_cmd == 'T' || rx_cmd == 't') {
+                scim_hw_spi1_run_loopback_selftest();
+            } else if (rx_cmd == 'G' || rx_cmd == 'g') {
+                scim_hw_spi1_run_gpio_toggle_test();
+            } else if (rx_cmd == 'P' || rx_cmd == 'p') {
+                Run_FPGA_Ping_Smoke_Test();
+            } else if (rx_cmd == 'R' || rx_cmd == 'r') {
+                scim_hw_spi1_reset_pulse(2);
+                HAL_Delay(2);
+                printf("[FPGA_RESET_OK]\r\n");
+            } else if (rx_cmd == 'Q' || rx_cmd == 'q') {
+                s_quiet_mode = 1 - s_quiet_mode;
+                printf("[QUIET_MODE] %d\r\n", s_quiet_mode);
+            } else if (rx_cmd == 'F' || rx_cmd == 'f') {
+                if (scim_get_backend() == SCIM_BACKEND_CPU_SIM) {
+                    uint8_t fpga_id[4] = {0};
+                    uint8_t fpga_st = 0;
+                    if (scim_fpga_ping(fpga_id, &fpga_st) == 0) {
+                        scim_set_backend(SCIM_BACKEND_FPGA_SPI);
+                        printf("[BACKEND] SCIM_BACKEND_FPGA_SPI (ID: %02X %02X %02X %02X, Status: 0x%02X)\r\n",
+                               fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3], fpga_st);
+                    } else {
+                        printf("[BACKEND] FPGA Ping failed (%02X %02X %02X %02X) -> staying on CPU_SIM\r\n",
+                               fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3]);
+                    }
+                } else {
+                    scim_set_backend(SCIM_BACKEND_CPU_SIM);
+                    printf("[BACKEND] SCIM_BACKEND_CPU_SIM\r\n");
+                }
+            } else if (rx_cmd == 'V') {
+                Handle_Host_Vector_Command();
             }
         }
 
@@ -203,6 +266,11 @@ int main(void)
         }
 
         if (new_samples == NULL) {
+            continue;
+        }
+
+        /* Keep UART RX loop <1 us during host parity streaming (avoids 31 KB memmove ORE) */
+        if (s_quiet_mode) {
             continue;
         }
 
@@ -248,11 +316,12 @@ int main(void)
         }
 
         /* Only run inference every 3 chunks (~96 ms hop) to conserve CPU cycles */
-        if (frame_counter % 3 != 0) {
+        if (frame_counter % 3 != 0 || s_quiet_mode) {
             continue;
         }
 
-        /* Display Live VU-Meter */
+        /* Display Live VU-Meter with Active Compute Backend Tag */
+        const char *be = (scim_get_backend() == SCIM_BACKEND_FPGA_SPI) ? "FPGA" : "CPU ";
         Print_VU_Meter(current_rms, is_silent);
 
         if (is_silent) {
@@ -270,7 +339,7 @@ int main(void)
                 BSP_LED_Off(LED_GREEN);
                 BSP_LED_Off(LED_RED);
             }
-            printf(" | Mode: IDLE (P_dyn = 0 W)\r\n");
+            printf(" | [%s] Mode: IDLE (P_dyn = 0 W)\r\n", be);
         } else {
             /* Voice Active: Run SCIM Neural Network Inference on most recent 10,400 samples (zero latency) */
             uint32_t t_start = DWT->CYCCNT;
@@ -297,8 +366,8 @@ int main(void)
                     BSP_LED_On(LED_GREEN);
                     BSP_LED_Off(LED_RED);
                 }
-                printf(" | [MATCH] >> %-5s << (Score: %3ld, Latency: %3ld us) | Logits: [", 
-                       class_name, (long)score, (long)latency_us);
+                printf(" | [%s] [MATCH] >> %-5s << (Score: %3ld, Latency: %3ld us) | Logits: [", 
+                       be, class_name, (long)score, (long)latency_us);
             } else {
                 /* General voice activity */
                 if (match_hold_hops > 0) {
@@ -315,8 +384,8 @@ int main(void)
                     BSP_LED_Off(LED_GREEN);
                     BSP_LED_On(LED_RED);
                 }
-                printf(" | [VOICE]    %-5s    (Score: %3ld, Latency: %3ld us) | Logits: [", 
-                       class_name, (long)score, (long)latency_us);
+                printf(" | [%s] [VOICE]    %-5s    (Score: %3ld, Latency: %3ld us) | Logits: [", 
+                       be, class_name, (long)score, (long)latency_us);
             }
 
             for (int k = 0; k < s_active_config->num_classes; k++) {
@@ -381,6 +450,7 @@ static void Print_Banner(void)
     printf(" [CIM Coprocessor] KWS-SCIM-16 Macro Simulator (Stationary Weights) \r\n");
     printf(" [Classification]  Active: 6-Class (silence, unknown, yes, no, stop, go)\r\n");
     printf(" [Visual Signals]  LD7 (Green): YES/NO/GO | LD8 (Red): STOP        \r\n");
+    printf(" [Stage 2 Diag]    'T'=Loopback | 'G'=GPIO | 'P'=FPGA Smoke | 'F'=Backend | 'Q'=Quiet\r\n");
     printf("===================================================================\r\n\r\n");
 }
 
@@ -503,4 +573,157 @@ static void Transmit_Spectrogram_Frame(const uint8_t spec[KWS_NUM_MEL_BINS][KWS_
     HAL_UART_Transmit(&hcom_uart[COM1], footer, sizeof(footer), 500);
     
     printf("\r\n>>> [CAPTURE_COMPLETE] 512-byte Mel Spectrogram dumped successfully (Peak RMS: %lu). <<<\r\n", (unsigned long)peak_rms);
+}
+
+static int Read_Uart_Byte_Timeout(uint8_t *out, uint32_t timeout_ms)
+{
+    uint32_t t0 = HAL_GetTick();
+    while ((HAL_GetTick() - t0) < timeout_ms) {
+        if (__HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_ORE) ||
+            __HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_FE)  ||
+            __HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_NE)) {
+            __HAL_UART_CLEAR_FLAG(&hcom_uart[COM1], UART_CLEAR_OREF | UART_CLEAR_FEF | UART_CLEAR_NEF);
+        }
+        if (__HAL_UART_GET_FLAG(&hcom_uart[COM1], UART_FLAG_RXNE)) {
+            *out = (uint8_t)(hcom_uart[COM1].Instance->RDR & 0xFFU);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int Hex_Nibble(uint8_t ch)
+{
+    if (ch >= '0' && ch <= '9') return (int)(ch - '0');
+    if (ch >= 'a' && ch <= 'f') return (int)(ch - 'a' + 10);
+    if (ch >= 'A' && ch <= 'F') return (int)(ch - 'A' + 10);
+    return -1;
+}
+
+/**
+  * @brief Smoke-test PYNQ-Z2 FPGA Stage 2 bridge over CN4 SPI1 with 3 RTL golden vectors.
+  */
+static void Run_FPGA_Ping_Smoke_Test(void)
+{
+    uint8_t fpga_id[4] = {0};
+    uint8_t fpga_st = 0;
+    uint8_t w_buf[32];
+    uint8_t a_buf[16];
+    int16_t y_out[16];
+    uint32_t us = 0;
+    int pass = 1;
+
+    printf("\r\n===================================================================\r\n");
+    printf(" [STAGE 2 FPGA PING & SMOKE TEST] CN4 SPI1 @ 5 MHz <-> PYNQ-Z2\r\n");
+
+    scim_hw_spi1_reset_pulse(2);
+    HAL_Delay(2);
+
+    if (scim_fpga_ping(fpga_id, &fpga_st) != 0) {
+        printf(" [PING] FAIL: got %02X %02X %02X %02X (expected 5A C1 16 02), Status=0x%02X\r\n",
+               fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3], fpga_st);
+        printf(" [FPGA_PING_FAIL]\r\n");
+        printf("===================================================================\r\n\r\n");
+        return;
+    }
+    printf(" [PING] OK: ID=%02X %02X %02X %02X | Status=0x%02X\r\n",
+           fpga_id[0], fpga_id[1], fpga_id[2], fpga_id[3], fpga_st);
+
+    /* Case 1: MODE1_ALL_POS_128 -> expected ch0..3 = 2054 */
+    memset(w_buf, 0xFF, sizeof(w_buf));
+    memset(a_buf, 128, sizeof(a_buf));
+    if (scim_fpga_load_weights_raw(w_buf) != 0 || scim_fpga_compute_raw(0x02U, a_buf, y_out, &us) != 0) {
+        pass = 0;
+    } else {
+        printf(" [Test 1 MODE1_ALL_POS_128] us=%lu y=%d,%d,%d,%d (exp: 2054)\r\n",
+               (unsigned long)us, y_out[0], y_out[1], y_out[2], y_out[3]);
+        if (y_out[0] != 2054 || y_out[1] != 2054) pass = 0;
+    }
+
+    /* Case 2: MODE1_CHECKERBOARD -> expected ch0=2039, ch1=-2039 */
+    for (int i = 0; i < 32; i++) w_buf[i] = (i & 1) ? 0x55U : 0xAAU;
+    for (int i = 0; i < 16; i++) a_buf[i] = (uint8_t)(i * 16 + 7);
+    if (scim_fpga_load_weights_raw(w_buf) != 0 || scim_fpga_compute_raw(0x02U, a_buf, y_out, &us) != 0) {
+        pass = 0;
+    } else {
+        printf(" [Test 2 MODE1_CHECKERBOARD] us=%lu y=%d,%d,%d,%d (exp: 2039,-2039)\r\n",
+               (unsigned long)us, y_out[0], y_out[1], y_out[2], y_out[3]);
+        if (y_out[0] != 2039 || y_out[1] != -2039) pass = 0;
+    }
+
+    /* Case 3: MODE0_UNIPOLAR_EVEN -> expected ch0..3 = 1608 */
+    memset(w_buf, 0xFF, sizeof(w_buf));
+    for (int i = 0; i < 16; i++) a_buf[i] = ((i & 1) == 0) ? 200U : 0U;
+    if (scim_fpga_load_weights_raw(w_buf) != 0 || scim_fpga_compute_raw(0x05U, a_buf, y_out, &us) != 0) {
+        pass = 0;
+    } else {
+        printf(" [Test 3 MODE0_UNIPOLAR_EVEN] us=%lu y=%d,%d,%d,%d (exp: 1608)\r\n",
+               (unsigned long)us, y_out[0], y_out[1], y_out[2], y_out[3]);
+        if (y_out[0] != 1608 || y_out[1] != 1608) pass = 0;
+    }
+
+    if (pass) {
+        printf(" [FPGA_PING_PASS] All 3 hardware RTL checks matched 0 LSB!\r\n");
+    } else {
+        printf(" [FPGA_PING_FAIL]\r\n");
+    }
+    printf("===================================================================\r\n\r\n");
+}
+
+/**
+  * @brief Execute 1 host-supplied test vector (49 bytes = 98 hex chars: cmd + 32B W + 16B act).
+  */
+static void Handle_Host_Vector_Command(void)
+{
+    uint8_t pkt[49];
+    int byte_idx = 0;
+
+    while (byte_idx < 49) {
+        uint8_t c_hi = 0;
+        uint8_t c_lo = 0;
+
+        /* Read high nibble (skip whitespace/newlines) */
+        do {
+            if (Read_Uart_Byte_Timeout(&c_hi, 500U) != 0) {
+                printf("[VEC_ERR] code=-10\r\n");
+                return;
+            }
+        } while (c_hi == ' ' || c_hi == '\r' || c_hi == '\n' || c_hi == '\t');
+
+        /* Read low nibble */
+        do {
+            if (Read_Uart_Byte_Timeout(&c_lo, 500U) != 0) {
+                printf("[VEC_ERR] code=-10\r\n");
+                return;
+            }
+        } while (c_lo == ' ' || c_lo == '\r' || c_lo == '\n' || c_lo == '\t');
+
+        int hi = Hex_Nibble(c_hi);
+        int lo = Hex_Nibble(c_lo);
+        if (hi < 0 || lo < 0) {
+            printf("[VEC_ERR] code=-11\r\n");
+            return;
+        }
+        pkt[byte_idx++] = (uint8_t)((hi << 4) | lo);
+    }
+
+    int16_t y_out[SCIM_COLS];
+    uint32_t us = 0;
+    int rc = scim_fpga_load_weights_raw(&pkt[1]);
+    if (rc != 0) {
+        printf("[VEC_ERR] code=%d\r\n", rc);
+        return;
+    }
+    rc = scim_fpga_compute_raw(pkt[0], &pkt[33], y_out, &us);
+    if (rc != 0) {
+        printf("[VEC_ERR] code=%d\r\n", rc);
+        return;
+    }
+
+    printf("[VEC_RES] us=%lu y=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\r\n",
+           (unsigned long)us,
+           y_out[0], y_out[1], y_out[2], y_out[3],
+           y_out[4], y_out[5], y_out[6], y_out[7],
+           y_out[8], y_out[9], y_out[10], y_out[11],
+           y_out[12], y_out[13], y_out[14], y_out[15]);
 }

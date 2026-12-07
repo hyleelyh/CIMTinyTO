@@ -26,6 +26,43 @@ extern "C" {
 #define SCIM_NUM_FRAMES 32
 
 /**
+ * @brief Execution backend selection for the 16x16 SCIM macro.
+ */
+typedef enum {
+    SCIM_BACKEND_CPU_SIM  = 0,  /**< Stage 1: Exact integer emulation on Cortex-M33 */
+    SCIM_BACKEND_FPGA_SPI = 1   /**< Stage 2: Hardware execution on PYNQ-Z2 FPGA over CN4 SPI1 */
+} ScimBackend_t;
+
+/**
+ * @brief Select active SCIM compute backend (CPU emulation vs physical FPGA SPI).
+ */
+void scim_set_backend(ScimBackend_t backend);
+
+/**
+ * @brief Query currently active SCIM compute backend.
+ */
+ScimBackend_t scim_get_backend(void);
+
+/**
+ * @brief Ping PYNQ-Z2 Stage 2 SPI bridge using CMD 0x04 (expects 5A C1 16 02).
+ * @return 0 if FPGA responds with valid magic ID, negative error code otherwise.
+ */
+int scim_fpga_ping(uint8_t id_out[4], uint8_t *status_out);
+
+/**
+ * @brief Stream 32 pre-packed bytes (256 bits) to FPGA via CMD 0x01.
+ * @return 0 on success, negative error code on failure.
+ */
+int scim_fpga_load_weights_raw(const uint8_t packed_32[32]);
+
+/**
+ * @brief Execute one 16-channel FPGA SCIM frame (CMD 0x02 Mode 1 or CMD 0x05 Mode 0),
+ *        wait for BUSY falling edge, and read back 16 signed 13-bit accumulators (CMD 0x03).
+ * @return 0 on success, negative error code on failure/timeout.
+ */
+int scim_fpga_compute_raw(uint8_t mode_cmd, const uint8_t act_16[SCIM_ROWS], int16_t y_out[SCIM_COLS], uint32_t *latency_us_out);
+
+/**
  * @brief Initialize SPI and GPIO control lines for CIMTinyTO coprocessor.
  */
 void scim_coprocessor_init(void);

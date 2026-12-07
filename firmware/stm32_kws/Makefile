@@ -52,6 +52,7 @@ FW_C_SRCS = \
   stm32u5xx_it.c \
   system_stm32u5xx.c \
   syscalls.c \
+  scim_hw_spi1.c \
   $(KWS_SRCS) \
   $(STM32CUBE_DIR)/Drivers/BSP/B-U585I-IOT02A/b_u585i_iot02a.c \
   $(STM32CUBE_DIR)/Drivers/BSP/B-U585I-IOT02A/b_u585i_iot02a_audio.c \
@@ -67,6 +68,8 @@ FW_C_SRCS = \
   $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_uart.c \
   $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_uart_ex.c \
   $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_mdf.c \
+  $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_spi.c \
+  $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_spi_ex.c \
   $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_icache.c \
   $(STM32CUBE_DIR)/Drivers/STM32U5xx_HAL_Driver/Src/stm32u5xx_hal_exti.c
 
@@ -111,6 +114,9 @@ $(BUILD_DIR)/syscalls.o: syscalls.c | $(BUILD_DIR)
 	$(CC_ARM) $(CFLAGS_ARM) -c $< -o $@
 
 $(BUILD_DIR)/main.o: main.c | $(BUILD_DIR)
+	$(CC_ARM) $(CFLAGS_ARM) -c $< -o $@
+
+$(BUILD_DIR)/scim_hw_spi1.o: scim_hw_spi1.c scim_hw_spi1.h | $(BUILD_DIR)
 	$(CC_ARM) $(CFLAGS_ARM) -c $< -o $@
 
 $(BUILD_DIR)/stm32u5xx_it.o: stm32u5xx_it.c | $(BUILD_DIR)

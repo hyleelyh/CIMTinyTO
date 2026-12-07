@@ -6,30 +6,151 @@
 #include "scim_coprocessor.h"
 #include <string.h>
 
+#ifdef STM32U585xx
+#include "scim_hw_spi1.h"
+#endif
+
+/* Active execution backend (defaults to CPU sim until FPGA detected) */
+static ScimBackend_t s_backend = SCIM_BACKEND_CPU_SIM;
+
 /* Internal shadow registers modeling the 256 standard-cell DFFs on CIMTinyTO */
 static int8_t s_current_weights[SCIM_ROWS][SCIM_COLS];
 static bool s_weights_loaded = false;
 
+void scim_set_backend(ScimBackend_t backend) {
+    s_backend = backend;
+}
+
+ScimBackend_t scim_get_backend(void) {
+    return s_backend;
+}
+
+int scim_fpga_ping(uint8_t id_out[4], uint8_t *status_out) {
+#ifdef STM32U585xx
+    uint8_t tx[5] = { 0x04, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t rx[5] = { 0 };
+    if (scim_hw_spi1_transfer(tx, rx, 5) != 0) {
+        return -1;
+    }
+    if (status_out) {
+        *status_out = rx[0];
+    }
+    if (id_out) {
+        id_out[0] = rx[1];
+        id_out[1] = rx[2];
+        id_out[2] = rx[3];
+        id_out[3] = rx[4];
+    }
+    if (rx[1] == 0x5AU && rx[2] == 0xC1U && rx[3] == 0x16U && rx[4] == 0x02U) {
+        return 0;
+    }
+    return -2;
+#else
+    if (status_out) {
+        *status_out = 0;
+    }
+    if (id_out) {
+        memset(id_out, 0, 4);
+    }
+    return -1;
+#endif
+}
+
+int scim_fpga_load_weights_raw(const uint8_t packed_32[32]) {
+#ifdef STM32U585xx
+    if (packed_32 == NULL) {
+        return -1;
+    }
+    uint8_t tx[33];
+    tx[0] = 0x01U; /* CMD_LOAD_WEIGHTS */
+    memcpy(&tx[1], packed_32, 32);
+    return scim_hw_spi1_transfer(tx, NULL, 33);
+#else
+    (void)packed_32;
+    return -1;
+#endif
+}
+
+int scim_fpga_compute_raw(uint8_t mode_cmd, const uint8_t act_16[SCIM_ROWS], int16_t y_out[SCIM_COLS], uint32_t *latency_us_out) {
+#ifdef STM32U585xx
+    if (act_16 == NULL || y_out == NULL) {
+        return -1;
+    }
+
+    uint8_t tx_act[17];
+    tx_act[0] = mode_cmd; /* 0x02 = Mode 1 (Hybrid ReLU), 0x05 = Mode 0 (Unipolar) */
+    memcpy(&tx_act[1], act_16, SCIM_ROWS);
+
+    uint32_t t0 = DWT->CYCCNT;
+
+    if (scim_hw_spi1_transfer(tx_act, NULL, 17) != 0) {
+        return -1;
+    }
+
+    /* Allow ~2 us (320 CPU cycles @ 160 MHz) for 2-FF CDC + pending_start to assert BUSY */
+    uint32_t t_settle = DWT->CYCCNT;
+    while ((DWT->CYCCNT - t_settle) < 320U) {
+        __NOP();
+    }
+
+    /* Wait for hardware 256-cycle compute + 32-byte auto-readout cache (~7.1 us typical, 2 ms timeout) */
+    uint32_t t_wait = DWT->CYCCNT;
+    while (scim_hw_spi1_is_busy()) {
+        if ((DWT->CYCCNT - t_wait) > 320000U) {
+            return -2;
+        }
+    }
+
+    /* Stream all 32 cached result bytes back via CMD 0x03 (zero wait states) */
+    uint8_t tx_rd[33];
+    uint8_t rx_rd[33];
+    memset(tx_rd, 0, sizeof(tx_rd));
+    memset(rx_rd, 0, sizeof(rx_rd));
+    tx_rd[0] = 0x03U; /* CMD_READ_ACCUM */
+
+    if (scim_hw_spi1_transfer(tx_rd, rx_rd, 33) != 0) {
+        return -3;
+    }
+
+    for (int k = 0; k < SCIM_COLS; k++) {
+        y_out[k] = (int16_t)(((uint16_t)rx_rd[1 + 2 * k] << 8) | (uint16_t)rx_rd[2 + 2 * k]);
+    }
+
+    if (latency_us_out != NULL) {
+        *latency_us_out = (DWT->CYCCNT - t0) / 160U;
+    }
+    return 0;
+#else
+    (void)mode_cmd;
+    (void)act_16;
+    (void)y_out;
+    if (latency_us_out != NULL) {
+        *latency_us_out = 0;
+    }
+    return -1;
+#endif
+}
+
 void scim_coprocessor_init(void) {
-    /* 
-     * On physical STM32U585 hardware:
-     * - Configures SPI1 or SPI2 Master mode (CPOL=0, CPHA=0, 8-bit, 20 MHz).
-     * - Configures PMOD (CN4) GPIO pins for CS_N, RESET_N, and BUSY.
-     */
     scim_coprocessor_reset();
 }
 
 void scim_coprocessor_reset(void) {
-    /* Drives active-low reset pulse to coprocessor */
     memset(s_current_weights, 0, sizeof(s_current_weights));
     s_weights_loaded = false;
+#ifdef STM32U585xx
+    if (s_backend == SCIM_BACKEND_FPGA_SPI) {
+        scim_hw_spi1_reset_pulse(2);
+    }
+#endif
 }
 
 void scim_load_weights(const int8_t weights[SCIM_ROWS][SCIM_COLS]) {
     /*
      * Stationary Weight Shift:
      * Shifts 256 bits of bipolar weights {-1, +1} into on-chip DFFs.
-     * Takes exactly 256 clock cycles on physical silicon.
+     * In C, weights[col][row] indexes [output_col][input_row].
+     * In tt_um_scim_core.v, w_cell = weight_matrix[row*16 + col], shifted MSB-first.
      */
     for (int r = 0; r < SCIM_ROWS; r++) {
         for (int c = 0; c < SCIM_COLS; c++) {
@@ -37,6 +158,22 @@ void scim_load_weights(const int8_t weights[SCIM_ROWS][SCIM_COLS]) {
         }
     }
     s_weights_loaded = true;
+
+#ifdef STM32U585xx
+    if (s_backend == SCIM_BACKEND_FPGA_SPI) {
+        uint8_t packed[32];
+        memset(packed, 0, sizeof(packed));
+        for (int step = 0; step < 256; step++) {
+            int hw_idx = 255 - step;
+            int row = hw_idx >> 4;
+            int col = hw_idx & 0x0F;
+            if (weights[col][row] >= 0) {
+                packed[step >> 3] |= (uint8_t)(1U << (7 - (step & 7)));
+            }
+        }
+        scim_fpga_load_weights_raw(packed);
+    }
+#endif
 }
 
 void scim_compute_tile(const uint8_t act_16[SCIM_ROWS], int16_t y_out[SCIM_COLS]) {
@@ -45,6 +182,13 @@ void scim_compute_tile(const uint8_t act_16[SCIM_ROWS], int16_t y_out[SCIM_COLS]
      * Delta_j = 2 * sum(w_ij & a_i) - sum(a_i) = sum_i(W_{j,i} * A_i)
      * Signed 13-bit output in [-4096, +4095].
      */
+#ifdef STM32U585xx
+    if (s_backend == SCIM_BACKEND_FPGA_SPI) {
+        if (scim_fpga_compute_raw(0x02U, act_16, y_out, NULL) == 0) {
+            return;
+        }
+    }
+#endif
     for (int col = 0; col < SCIM_COLS; col++) {
         int32_t sum = 0;
         for (int row = 0; row < SCIM_ROWS; row++) {
@@ -191,6 +335,17 @@ void scim_classify_head(
      * Dense Linear Classifier:
      * Logits_k = sum_i(W_{k,i} * GAP_i) + Bias_k
      */
+#ifdef STM32U585xx
+    if (s_backend == SCIM_BACKEND_FPGA_SPI) {
+        int16_t y_raw[SCIM_COLS];
+        scim_load_weights(class_weights);
+        scim_compute_tile(gap_16, y_raw);
+        for (int k = 0; k < num_classes; k++) {
+            logits_out[k] = (int32_t)y_raw[k] + class_biases[k];
+        }
+        return;
+    }
+#endif
     for (int k = 0; k < num_classes; k++) {
         int32_t dot = 0;
         for (int i = 0; i < SCIM_ROWS; i++) {

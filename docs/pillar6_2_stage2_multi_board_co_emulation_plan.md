@@ -57,10 +57,16 @@ Because the phase relationship between the two boards drifts continuously, exter
   Feeding an unsynchronized external signal directly into state machine logic causes non-deterministic glitches, corrupted weight shift registers, and erratic computation.
 * **Silicon Guardrail (2-Stage Synchronizer):** Every asynchronous external input line entering the FPGA (`spi_cs_n`, `spi_sck`, `spi_mosi`, `rst_n`) must pass through a dedicated **two-stage D flip-flop (2-FF) synchronizer** clocked on the internal $50\text{ MHz}$ domain. The first flip-flop captures the edge and may enter metastability; during the full $20\text{ ns}$ clock period ($t_{\text{resolve}}$), the signal resolves to a stable logic state before the second flip-flop samples it.
 
-### 1.3 Electrical Voltage Compatibility & Logic Levels
-* **STM32 B-U585I-IOT02A I/O Level:** Safe **$+3.3\text{V}$ LVCMOS** across all GPIOs, PMOD (CN4), and STMod+ connectors.
-* **PYNQ-Z2 FPGA I/O Level:** Safe **$+3.3\text{V}$ LVCMOS** across Bank 34 and Bank 35 (PMOD A and PMOD B headers).
-* **Silicon Safety Verdict:** The signaling voltages match identically ($V_{OH} \approx 3.3\text{V}$, $V_{OL} \approx 0.0\text{V}$, $V_{IH} \ge 2.0\text{V}$, $V_{IL} \le 0.8\text{V}$). No level shifters or voltage divider resistors are needed. Direct connection is 100% electrically safe.
+### 1.3 Electrical Voltage Compatibility & Logic Levels (Schematic-Verified ✅)
+* **STM32 B-U585I-IOT02A (`UM2839` Fig. 14, p. 18):** Fixed **$+3.3\text{V}$** LDO (`U19`: `ST1L05APU33R`) supplies `VDD_MCU` via `JP3` and `CN4` (`3V3`). No 1.8V selector exists. Thresholds: $V_{OH} \ge 2.90\text{V}$, $V_{OL} \le 0.40\text{V}$, $V_{IH} \ge 2.31\text{V}$, $V_{IL} \le 0.99\text{V}$.
+* **PYNQ-Z2 FPGA (`TUL_PYNQ_Schematic_R12.pdf` Sheets 3, 11, 12, 14):** TI `TPS65400RGZ` `SW2` supplies fixed `VCC3V3 = +3.3V` to Bank 34 (`VCCO_34`), powering all `PMOD A` and `PMOD B` pins through $200\,\Omega$ 1% series resistors (`R1–R8`). Thresholds: $V_{OH} \ge 2.90\text{V}$, $V_{OL} \le 0.40\text{V}$, $V_{IH} \ge 2.00\text{V}$, $V_{IL} \le 0.80\text{V}$.
+
+| Signal Direction | High Noise Margin ($V_{OH} - V_{IH}$) | Low Noise Margin ($V_{IL} - V_{OL}$) | Overvoltage Risk? |
+| :--- | :---: | :---: | :---: |
+| **STM32 $\to$ PYNQ-Z2** (`CS_N`, `MOSI`, `SCK`, `RST_N`) | $2.90 - 2.00 = \mathbf{+0.90\text{V}}$ | $0.80 - 0.40 = \mathbf{+0.40\text{V}}$ | **None** ($3.3\text{V} < 3.45\text{V}$ abs max) |
+| **PYNQ-Z2 $\to$ STM32** (`MISO`, `BUSY`) | $2.90 - 2.31 = \mathbf{+0.59\text{V}}$ | $0.99 - 0.40 = \mathbf{+0.59\text{V}}$ | **None** ($3.3\text{V} = V_{DD}$) |
+
+* **Silicon Safety Verdict:** Both boards operate at **100% compatible $+3.3\text{V}$ LVCMOS** with generous bidirectional noise margins. No level shifters or voltage dividers are needed, provided **Pins 6 & 12 (`3V3`) remain UNCONNECTED**.
 
 ### 1.4 Architectural Trade-Off Analysis
 
@@ -103,13 +109,51 @@ Pin12 │ 3V3  (DO NOT CONNECT!)            │ X │ Pin12 (VCC3V3)           -
       └───────────────────────────────────┘   └──────────────────────────────────────────┘
 ```
 
-#### Physical Connector Pin Orientation (Looking Straight INTO Either Female Pmod Socket, PCB Flat Underneath):
+#### View A — Looking Straight INTO Either Female Pmod Socket (Board Lying Flat, Components UP):
 ```
-Looking directly INTO the open 2x6 female Pmod socket (on BOTH STM32 CN4 and PYNQ-Z2 PMOD A):
+  TOP ROW (upper holes, away from PCB):
+  ┌──────────────┬──────────────┬──────────────┬──────────────┬──────────────┬──────────────┐
+  │ Pin 6: 3V3   │ Pin 5: GND   │ Pin 4: SCK   │ Pin 3: MISO  │ Pin 2: MOSI  │ Pin 1: CS_N  │
+  │  (X EMPTY!)  │  [Wire 5]    │  [Wire 4]    │  [Wire 3]    │  [Wire 2]    │  [Wire 1]    │
+  ├──────────────┼──────────────┼──────────────┼──────────────┼──────────────┼──────────────┤
+  │ Pin 12: 3V3  │ Pin 11: GND  │ Pin 10: NC   │ Pin 9: NC    │ Pin 8: RST_N │ Pin 7: BUSY  │
+  │  (X EMPTY!)  │  (optional)  │  (empty)     │  (empty)     │  [Wire 7]    │  [Wire 6]    │
+  └──────────────┴──────────────┴──────────────┴──────────────┴──────────────┴──────────────┘
+  BOTTOM ROW (lower holes, right against the PCB surface)
+        ▲                                                                          ▲
+  • STM32 CN4:  Closest to LD3 LED & CN8 USB-C      • STM32 CN4:  Closest to STM32 butterfly logo ("1" & "7")
+  • PYNQ PMODA: Closest to PMOD B lower socket      • PYNQ PMODA: Closest to HDMI port & JP1 boot jumper
+```
 
-  Top Row:     [Pin 6: 3V3]  [Pin 5: GND]  [Pin 4: SCK]  [Pin 3: MISO] [Pin 2: MOSI] [Pin 1: CS_N]  <-- Pin 1 is TOP-RIGHT!
-  Bottom Row:  [Pin12: 3V3]  [Pin11: GND]  [Pin10: NC]   [Pin 9: NC]   [Pin 8: RST]  [Pin 7: BUSY]  <-- Pin 7 is BOTTOM-RIGHT!
+#### View B — Top-Down Bench Layout (Both Boards Flat, Face-Up, Side-by-Side):
 ```
+       STM32 B-U585I (Face-Up)                          PYNQ-Z2 (Face-Up, Upper Socket = PMOD A)
+   ┌───────────────────────────┐                     ┌──────────────────────────────────────────┐
+   │  [CN3 STMod+]  (STM32)    │                     │   [RPi 40-pin Header]         [HDMI]     │
+   │  PCB silkscreen "1" ──▶ ┌─┴─┐                   │                               [JP1]      │
+   │    TOP ROW   BOT ROW    │1│7│══ Wire 1 (CS_N) ══════════════════════════════════════════▶│1│7│
+   │    PA4       PE4        │ │ │══ Wire 6 (BUSY) ◀══════════════════════════════════════════│ │ │
+   │    PE15      PG7        │2│8│══ Wire 2 (MOSI) ══════════════════════════════════════════▶│2│8│
+   │                         │ │ │══ Wire 7 (RST_N) ═════════════════════════════════════════▶│ │ │
+   │    PE14      (empty)    │3│9│══ Wire 3 (MISO) ◀══════════════════════════════════════════│3│9│
+   │    PE13      (empty)    │4│10══ Wire 4 (SCK)  ══════════════════════════════════════════▶│4│10
+   │    GND       (opt GND)  │5│11══ Wire 5 (GND)  ═══════════════════════════════════════════│5│11
+   │    3V3 (X)   3V3 (X)    │6│12   ✖ DO NOT CONNECT PIN 6 OR PIN 12! ✖                     │6│12
+   │               [CN8 USB-C]└─┬─┘                  │                             [PMOD B]     │
+   └───────────────────────────┘                     └──────────────────────────────────────────┘
+```
+
+#### 7-Wire Safe Hookup Checklist (Connect ONLY After Gate-4 Standalone Loopback Passes & Both Boards Are Powered OFF):
+| Wire # | Suggested Color | STM32 `CN4` Hole | PYNQ-Z2 `PMOD A` Hole | Signal | Direction |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **Wire 5 (FIRST!)** | **Black** | **Pin 5** (Top row, 2nd from `CN8` end) | **Pin 5** (Top row, 2nd from `PMOD B` end) | `GND` | Common Reference |
+| **Wire 1** | Yellow | **Pin 1** (Top row, corner by `STM32` logo) | **Pin 1** (Top row, corner by `HDMI`) | `CS_N` (`PA4` $\to$ `Y18`) | STM32 $\to$ FPGA |
+| **Wire 2** | Blue | **Pin 2** (Top row, 2nd from top) | **Pin 2** (Top row, 2nd from top) | `MOSI` (`PE15` $\to$ `Y19`) | STM32 $\to$ FPGA |
+| **Wire 3** | Green | **Pin 3** (Top row, 3rd from top) | **Pin 3** (Top row, 3rd from top) | `MISO` (`PE14` $\leftarrow$ `Y16`) | FPGA $\to$ STM32 |
+| **Wire 4** | Orange | **Pin 4** (Top row, 4th from top) | **Pin 4** (Top row, 4th from top) | `SCK` (`PE13` $\to$ `Y17`) | STM32 $\to$ FPGA |
+| **Wire 6** | White | **Pin 7** (Bottom row, under Pin 1) | **Pin 7** (Bottom row, under Pin 1) | `BUSY` (`PE4` $\leftarrow$ `U18`) | FPGA $\to$ STM32 |
+| **Wire 7** | Purple | **Pin 8** (Bottom row, under Pin 2) | **Pin 8** (Bottom row, under Pin 2) | `RST_N` (`PG7` $\to$ `U19`) | STM32 $\to$ FPGA |
+| **—** | *(NONE)* | **Pins 6 & 12 (`3V3`)** | **Pins 6 & 12 (`3V3`)** | **LEAVE EMPTY!** | Power Isolation |
 
 > [!CAUTION]
 > **CRITICAL PHYSICAL SAFETY GUARDRAILS (READ BEFORE PLUGGING IN WIRES!):**
@@ -204,16 +248,31 @@ We break the STAGE 2 implementation into **4 paced, verifiable milestones**:
 
 ---
 
-### Milestone 1: Physical Interconnect & Electrical Protocol Definition
+### Milestone 1: Physical Interconnect, Pin-to-Pin Wiring Guide & Standalone STM32 CN4 Self-Test
 * **What is being built:**
-  - Complete pinout assignment mapping between STM32 PMOD CN4 and PYNQ-Z2 PMOD JA.
-  - Step-by-step physical jumper hookup guide with color-coded signal routing and safety checks.
-  - Microsecond-level protocol timing specifications for SPI Mode 0 at $10\text{--}20\text{ MHz}$.
+  - `firmware/stm32_kws/scim_hw_spi1.h` & `.c`: Hardware `SPI1` master driver (`10 MHz`, Mode 0, `GPIO_AF5_SPI1`, `PH13 = LOW` board mux, `HAL_PWREx_EnableVddIO2()` for `PG7`).
+  - UART diagnostic commands in `firmware/stm32_kws/main.c` (`'T'` = 297-byte `SPI1` loopback self-test, `'G'` = slow `0V <-> 3.3V` toggle on `PA4` & `PG7`).
+  - `scripts/test_stm32_cn4_loopback.py`: Host Python verification runner.
+* **Standalone Gate-4 Verification Procedure (Before Touching PYNQ-Z2):**
+  1. Connect STM32 B-U585I via USB-C (`CN8`), keeping PYNQ-Z2 disconnected, and flash firmware:
+     ```bash
+     cd firmware/stm32_kws && make flash
+     ```
+  2. Insert **ONE** male-to-male DuPont jumper between `CN4 Pin 2 (PE15 MOSI)` and `CN4 Pin 3 (PE14 MISO)`.
+  3. Run the automated self-test (expect `[SELFTEST_PASS] 297/297 bytes bit-exact @ 10 MHz SPI1`):
+     ```bash
+     .venv/bin/python3 scripts/test_stm32_cn4_loopback.py
+     ```
+  4. Optional multimeter check on `Pin 1 (PA4 CS_N)` and `Pin 8 (PG7 RST_N)` (proves `VDDIO2` works):
+     ```bash
+     .venv/bin/python3 scripts/test_stm32_cn4_loopback.py --gpio
+     ```
+  5. Remove the loopback jumper, power OFF both boards, and wire the 7 safe jumpers per View A / View B above.
 * **What you will learn:**
-  - Board-to-board high-speed signal integrity, parasitic loop inductance, ground bounce prevention, and why floating inputs cause CMOS latch-up.
+  - Independent MCU power domains (`VDDIO2` for `GPIOG`), analog mux PCB routing (`PH13`), transmission-line slew control, CMOS crowbar protection, and why isolating the MCU bus before connecting an FPGA prevents hardware faults.
 * **Verification Criteria:**
-  - Multimeter continuity check between GND planes ($< 0.5\,\Omega$).
-  - Zero voltage conflicts ($3.3\text{V}$ confirmed on both sides).
+  - `make all` builds cleanly with 0 errors; **30/30 pytest** passes.
+  - 297/297 byte bit-exact loopback on physical STM32 `CN4` @ 10 MHz; clean `0.0V <-> 3.3V` toggle on `PA4` & `PG7`.
 
 ---
 

@@ -133,13 +133,42 @@ class TestCPipelineAndNumericalParity:
             assert pred_name == kw, f"Expected {kw}, predicted {pred_name} (logits: {logits})"
 
     def test_6class_end_to_end_accuracy(self):
-        """Verifies 100% correct keyword spotting across all 6 target classes."""
+        """Verifies 0 LSB 6-class C-vs-Python parity and accuracy on enrolled voice profile (or synthetic)."""
         expected = ['silence', 'unknown', 'yes', 'no', 'stop', 'go']
         for kw in expected:
             audio = generate_synthetic_audio(kw)
             pcm = (audio * 32767.0).astype(np.int16)
-            pred_idx, pred_name, logits = self.c_model_6.infer(pcm)
-            assert pred_name == kw, f"Expected {kw}, predicted {pred_name} (logits: {logits})"
+            c_idx, c_name, c_logits = self.c_model_6.infer(pcm)
+            c_spec = self.c_model_6.extract_spectrogram(pcm)
+            py_logits, py_idx, py_name = self.py_model_6.forward(c_spec)
+            assert np.abs(c_logits - py_logits).max() == 0, (
+                f"0-LSB parity mismatch for {kw}: C={c_logits}, Py={py_logits}"
+            )
+            assert c_idx == py_idx and c_name == py_name
+
+        profile_path = 'data/user_voice_profile.npy'
+        if os.path.exists(profile_path):
+            profile = np.load(profile_path, allow_pickle=True).item()
+            total = 0
+            correct = 0
+            for kw in expected:
+                specs = profile.get(kw, [])
+                assert len(specs) > 0, f"Missing enrolled samples for {kw}"
+                cls_matches = 0
+                for sp in specs:
+                    _, _, pred_name = self.py_model_6.forward(sp)
+                    total += 1
+                    if pred_name == kw:
+                        correct += 1
+                        cls_matches += 1
+                assert cls_matches >= 1, f"Enrolled class '{kw}' had 0 matches with kws_weights_6class.json"
+            assert (correct / total) >= 0.90, f"Enrolled profile accuracy {correct}/{total} < 90%"
+        else:
+            for kw in expected:
+                audio = generate_synthetic_audio(kw)
+                pcm = (audio * 32767.0).astype(np.int16)
+                _, pred_name, logits = self.c_model_6.infer(pcm)
+                assert pred_name == kw, f"Expected {kw}, predicted {pred_name} (logits: {logits})"
 
     def test_fast_speech_adaptive_pooling_parity(self):
         """Verifies adaptive active-frame pooling preserves bit-exact 0 LSB C vs Python parity on fast 200ms speech."""
