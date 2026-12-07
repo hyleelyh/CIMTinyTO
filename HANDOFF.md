@@ -1,6 +1,6 @@
 # Session Handoff: Pillar 6.2 — Stage 2 Pedagogical Review (Topic 1 Complete; Topics 2–4 Queued)
 
-- **Date:** 2026-12-07 08:39
+- **Date:** 2026-12-07 08:45
 - **Machine Session:** Laptop (`juliusli-MSI`) [Antigravity Active — Review, Planning & Study].
 - **Workstation Role on Laptop:** Reviewing, planning, study, and learning (bench hardware remains collocated on Desktop PC `juliusli`).
 - **Active Branch:** `main` (pushed with `[skip ci]`).
@@ -14,6 +14,8 @@
      - Frozen-ASIC bridge guardrails (`pending_start` Hole #4 mutex protection, zero-gap `bridge_busy`, and `acc_cache[0:31]` auto-readout FSM).
   2. **Stage 2 Hardware & Verification Baseline (from Run 112):**
      - **33/33 `pytest` passing**, **100/100 parity vectors (1,600/1,600 accumulators)** & **6/6 voice classes (390 tiles / 6,240 accumulators) @ 0 LSB RTL error**, `src/tt_um_scim_core.v` 100% frozen.
+  3. **Architectural Deep-Dive & Late-2027 Publication Roadmap (`docs/cim_accuracy_scaling_and_publication_roadmap.md`):**
+     - Documented Vision/KWS accuracy root causes (`1×1`-only convs + GAP + `192 B`/`96 B` starvation, vs. `0 LSB` hardware integrity), `50 MMAC/s` tiling/latency scaling, TSMC Digital SRAM-CIM (DCIM) vs. `CIMTinyTO` V1/V2 trade-offs, and our 6-level verification ladder for late-2027 publishing.
 
 ---
 

@@ -1,5 +1,19 @@
 # Project Progress: CIMTinyTO
 
+## Last Execution Run: 2026-12-07 08:45 (Run 114: Laptop Architectural Review — CIM Accuracy Root-Cause Analysis, Latency Scaling, TSMC DCIM Comparison & Late-2027 Publication Roadmap)
+
+### [Built / Documented]
+- **Created `docs/cim_accuracy_scaling_and_publication_roadmap.md`** on `juliusli-MSI` (Laptop review session), capturing the full engineering analysis across four fronts:
+  1. **Root-Cause Diagnosis of Pillar 6.1 & 6.2 Accuracy:** Ruled out stochastic CIM noise (`< 0.2%`, `0 LSB` across 6,240 FPGA accumulators), compute latency, and array size; identified `1×1`-only convolutions + Global Average Pooling (`192 B` / `96 B` starvation, 1-bit bottleneck & classifier head, CIFAR-10 domain shift) as the true bottleneck, plus zero-RTL tiling remedies (`im2col` `3×3`/`k=3`, 3-Segment Temporal Pyramid Pooling, INT8 host head).
+  2. **Latency & Throughput Scaling (`50 MHz` SCIM Core):** Documented `5.12 µs`/tile (`50 MMAC/s` peak), showing Voice KWS / Vibration have 10×–15× headroom under `96 ms` while Vision scales from `~15–20 FPS` (strided `3×3` TinyML BNN) to `~1 FPS` (dense ResNet-18).
+  3. **TSMC Digital SRAM-CIM (DCIM) vs. `CIMTinyTO` V1 & V2 Trade-Offs:** Contrasted TSMC's deterministic binary bit-serial (`acc <= (acc << 1) + delta`, distributed adder tree, 6T/8T SRAM, `0` LFSRs) with `CIMTinyTO` V1's stochastic LFSR bitstreams (`acc <= acc + delta`), proving that swapping LFSRs for binary bit-serial in a future V2 `16×16` core *decreases* area by `~15–20%` while delivering `32×` speedup (`1.6 GMAC/s`).
+  4. **Late-2027 Publication Strategy & 6-Level Verification Ladder:** Mapped `CIMTinyTO`'s concrete novelties (`2P − A` AND-only PE, Stride-15 LFSR, open-source Sky130 silicon, progressive precision & fault tolerance) across Levels 1–6 (spanning RTL → GLS → multi-board FPGA HIL → June 2027 measured silicon).
+
+### [Current Pipeline State]
+- Unchanged from Run 112–113: **Pillar 6.2 — Stage 2** remains 100% functionally verified on bench hardware (`33/33` pytest, `6,240/6,240` FPGA accumulators @ `0 LSB`); `src/` RTL **100% untouched & frozen**.
+
+---
+
 ## Last Execution Run: 2026-12-07 08:39 (Run 113: Pillar 6.2 — Stage 2 Pedagogical Review Session 1: FPGA Bridge RTL, CDC & Timing Analysis)
 
 ### [Built / Documented]
